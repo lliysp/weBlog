@@ -7,6 +7,8 @@ SillyTavern 的微博风手机竖屏皮肤扩展。把首页、聊天、菜单�
 - 作者：lliysp
 - 许可：[MIT](LICENSE)
 
+> **主题建议：** weBlog 会接管手机端的大部分布局。建议使用**简约风格的基础主题**（只做基础配色/字体、少自定义 CSS），或直接导入本仓库的占位主题 [weBlog（微博）.json](<weBlog（微博）.json>)。带复杂聊天气泡、特殊背景图、大段自定义 CSS 或强制字体布局的主题可能与 weBlog 冲突，导致错位、重叠或滚动异常。
+
 ## 安装
 
 1. 在 SillyTavern 中打开「扩展（Extensions）」→「安装扩展（Install Extension）」。
@@ -21,6 +23,16 @@ SillyTavern 的微博风手机竖屏皮肤扩展。把首页、聊天、菜单�
 手动安装：将本仓库的 `manifest.json`、`index.js`、`style.css` 放进 SillyTavern 的 `data/default-user/extensions/weBlog/` 目录，再刷新页面。
 
 > **weBlog 与 srBook 互斥，不能同时启用。** 两个扩展都会接管手机端界面，同时启用会互相覆盖样式和交互。
+
+## 主题（推荐）
+
+weBlog 只负责手机端界面框架，SillyTavern 主题的设置仍会叠加在下面。为减少排版冲突：
+
+1. 优选**简约风格的基础主题**：只改基础配色/字体，尽量不使用聊天气泡、特殊聊天背景和复杂的自定义 CSS。
+2. 或导入本仓库的占位主题 [weBlog（微博）.json](<weBlog（微博）.json>)：在 SillyTavern 的「主题」面板导入后选择 `weBlog（微博）`。
+3. 如果当前主题自带大量自定义 CSS，请先切回简约基础主题；出现排版错误时，也可以清空主题里的「自定义 CSS」后刷新。
+
+> 占位主题包含少量 weBlog 配套 CSS（代码块配色等），但不接管布局。其它主题的 `custom_css` 越复杂，越容易覆盖 weBlog 的规则，导致排版错误。
 
 ## 功能
 
@@ -38,6 +50,7 @@ SillyTavern 的微博风手机竖屏皮肤扩展。把首页、聊天、菜单�
 - 用户分组只保存在 weBlog 自己的 `extension_settings.wb.people` 中，不读取、不修改 srBook 的分组数据。
 - 不修改 SillyTavern 的 `public/` 文件。
 - 仅在移动视口生效；需要 SillyTavern 1.19.0 风格的原生扩展接口。桌面端不会加载 weBlog 的界面。
+- 仓库根目录的 [weBlog（微博）.json](<weBlog（微博）.json>) 是可选的 SillyTavern 占位主题，不是扩展运行必需文件。
 
 ## 已知限制
 
