@@ -321,6 +321,21 @@
         background-repeat: no-repeat !important;
     }
 
+    /* 首页卡片正文前的 #对话名：蓝色，方便区分同一角色的多条对话 */
+    body.wb #wb-app .wb-card-topic {
+        margin: 8px 0 0;
+        color: var(--wb-topic-color, #2b6cb0);
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    body.wb #wb-app .wb-card-topic + .wb-card-body {
+        margin-top: 4px;
+    }
+
     body.wb #wb-app .wb-card-head {
         display: flex;
         align-items: center;
@@ -3912,6 +3927,22 @@
         opacity: 1;
         transition: none;
     }
+
+    /* 启动恢复聊天的等待幕：挂在 body 上，层级要高于 #wb-app，才不会露出原生顶栏 */
+    body.wb #wb-boot-cover {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: var(--wb-vh, 100dvh);
+        background: #f5f6f7;
+        z-index: 2147483500;
+        display: none;
+    }
+
+    body.wb #wb-boot-cover.is-on {
+        display: block;
+    }
 }
 
 /* ---------- 菜单页 = 个人主页（按设计图） ---------- */
@@ -5115,9 +5146,31 @@
         color: #4f8cff;
     }
 
+    body.wb #chat .wb-ver-prev,
     body.wb #chat .wb-ver-full,
     body.wb #chat .wb-ver-arrow {
         color: #4f8cff;
+        position: relative;
+    }
+
+    /* 两半的点击区各自撑到约 40px 高（不改视觉位置）；「全文」和「›」都是下一版，重叠没关系 */
+    body.wb #chat .wb-ver-prev::after,
+    body.wb #chat .wb-ver-full::after,
+    body.wb #chat .wb-ver-arrow::after {
+        content: "";
+        position: absolute;
+        top: -12px;
+        bottom: -12px;
+        left: 0;
+        right: 0;
+    }
+
+    body.wb #chat .wb-ver-prev::after {
+        left: -8px;
+    }
+
+    body.wb #chat .wb-ver-arrow::after {
+        right: -8px;
     }
 
     body.wb #chat .wb-ver-arrow {
@@ -5708,6 +5761,50 @@
         height: 22px;
         border-radius: 6px;
         background: #ccc;
+    }
+
+    body.wb #wb-look .wb-look-topic-color {
+        flex: 0 0 auto;
+        width: 32px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: 8px;
+        background: #fff;
+        overflow: hidden;
+        -webkit-appearance: none;
+        appearance: none;
+        cursor: pointer;
+    }
+
+    body.wb #wb-look .wb-look-topic-color::-webkit-color-swatch-wrapper {
+        padding: 0;
+    }
+
+    body.wb #wb-look .wb-look-topic-color::-webkit-color-swatch {
+        border: 0;
+        border-radius: 8px;
+    }
+
+    body.wb #wb-look .wb-look-topic-color::-moz-color-swatch {
+        border: 0;
+        border-radius: 8px;
+    }
+
+    body.wb #wb-look .wb-look-topic-reset {
+        flex: 0 0 auto;
+        height: 28px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: #fff;
+        color: var(--wb-orange);
+        font-size: 12px;
+        line-height: 1;
+    }
+
+    body.wb #wb-look .wb-look-topic-reset:disabled {
+        color: #c2c2c2;
     }
 
     body.wb #wb-look .wb-look-link {

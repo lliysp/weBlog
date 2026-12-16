@@ -1,8 +1,8 @@
-import { saveChatConditional, select_selected_character, updateMessageBlock } from '../../../../script.js';
+import { renameGroupOrCharacterChat, saveChatConditional, select_selected_character, updateMessageBlock } from '../../../../script.js';
 import { addTagsToEntity, removeTagFromEntity } from '../../../tags.js';
 import { setUserAvatar } from '../../../personas.js';
 import { world_info, charSetAuxWorlds } from '../../../world-info.js';
-import { openGroupById } from '../../../group-chats.js';
+import { openGroupById, renameGroupChat } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
 import { saveBase64AsFile } from '../../../utils.js';
 
@@ -237,6 +237,182 @@ function toast(message) {
     node.classList.add('is-on');
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => node.classList.remove('is-on'), 1600);
+}
+
+// ---------------------------------------------------------------- 上次停留的页面（聊天 / 推荐 / 精选）
+
+const UI_STATE_KEY = 'wb.ui.v1';
+let restoringUi = true;   // 启动恢复完成前别把「上次页面」盖成首页
+let restoreCancelled = false;
+let bootChatHold = false; // 上次停在聊天：启动时先盖住首页，等对话打开再露出来
+let lastUiJson = '';
+
+function readUiState() {
+    try {
+        const raw = localStorage.getItem(UI_STATE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        return data && typeof data === 'object' ? data : null;
+    } catch {
+        return null;
+    }
+}
+
+/** 当前对话的标识；关对话时拿不到 chatId 就返回 null */
+function currentChatUi() {
+    const c = ctx();
+    const chatId = String(c.getCurrentChatId?.() || c.chatId || '');
+    if (!chatId) return null;
+    const isGroup = Boolean(c.groupId);
+    const group = isGroup ? String(c.groupId) : '';
+    const avatar = isGroup ? '' : String(c.characters?.[c.characterId]?.avatar || '');
+    return {
+        key: chatKey({ avatar, group, chatId }),
+        chatId,
+        avatar,
+        group,
+        isGroup,
+    };
+}
+
+/** 记住当前页面；tab 一起记，从聊天返回首页时还是离开前那个 tab */
+function persistUiPage(page, extra = {}) {
+    if (restoringUi) return;
+    const data = { page, tab: state.tab, ...extra };
+    const json = JSON.stringify(data);
+    if (json === lastUiJson) return;
+    lastUiJson = json;
+    try { localStorage.setItem(UI_STATE_KEY, json); } catch { /* 忽略 */ }
+}
+
+/** 启动恢复还没结束用户就动手了：放弃恢复，以用户当前操作为准 */
+function cancelUiRestore() {
+    if (!restoringUi) return;
+    restoringUi = false;
+    restoreCancelled = true;
+    releaseBootChatHold();
+}
+
+/** 启动恢复：找上次打开的对话；不在最近 40 条里时再确认对话文件还在 */
+async function findRestoreChat(wanted) {
+    if (!wanted || typeof wanted.chatId !== 'string' || !wanted.chatId) return null;
+    const inList = state.chats.find(chat => chat.key === wanted.key)
+        || state.chats.find(chat => chat.chatId === wanted.chatId
+            && (wanted.isGroup
+                ? chat.isGroup && String(chat.group) === String(wanted.group)
+                : !chat.isGroup && chat.avatar === wanted.avatar));
+    if (inList) return inList;
+    if (wanted.isGroup) {
+        const group = (ctx().groups || []).find(g => String(g.id) === String(wanted.group));
+        if (!group || !Array.isArray(group.chats) || !group.chats.includes(wanted.chatId)) return null;
+    } else {
+        try {
+            const response = await fetch('/api/characters/chats', {
+                method: 'POST',
+                headers: ctx().getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: wanted.avatar, simple: true }),
+            });
+            if (!response.ok) return null;
+            const list = await response.json();
+            if (!Array.isArray(list)) return null;
+            if (!list.some(item => String(item?.file_id || '').replace(/\.jsonl$/i, '') === wanted.chatId)) return null;
+        } catch {
+            return null;
+        }
+    }
+    return {
+        key: wanted.key || chatKey({ avatar: wanted.avatar, group: wanted.group, chatId: wanted.chatId }),
+        chatId: wanted.chatId,
+        avatar: wanted.avatar || '',
+        group: wanted.group || '',
+        isGroup: Boolean(wanted.isGroup),
+    };
+}
+
+/** ST 初始化完了会发 APP_READY；在那之前 getCharacters 还没回来，openChat 会直接判找不到角色 */
+function waitForAppReady() {
+    return new Promise(resolve => {
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            resolve();
+        };
+        try {
+            const c = ctx();
+            c.eventSource.once(c.eventTypes.APP_READY, finish);
+        } catch {
+            finish();
+            return;
+        }
+        // 正常情况扩展在 APP_READY 之前就加载好了；这里只防极端情况卡死
+        setTimeout(finish, 8000);
+    });
+}
+
+/** 等目标角色 / 群组出现在 ST 的列表里（getCharacters 是异步的） */
+async function waitForRestoreTarget(item, timeout = 8000) {
+    const started = performance.now();
+    while (performance.now() - started < timeout) {
+        const c = ctx();
+        if (item.isGroup) {
+            if ((c.groups || []).some(g => String(g.id) === String(item.group))) return true;
+        } else {
+            const chars = c.characters || [];
+            if (chars.some(ch => ch.avatar === item.avatar)) return true;
+            // 角色列表已经拉完还没这个角色：不用干等超时
+            if (chars.length > 0) return false;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return false;
+}
+
+/** 启动时恢复上次页面：聊天（同一个对话）/ 推荐 / 精选 */
+async function restoreLastUi(saved, appReady) {
+    // mount() 里的 setView('feed') 会触发一轮 refresh；等它把对话列表拉完
+    const started = performance.now();
+    while (state.loading && performance.now() - started < 8000) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (restoreCancelled) return;
+
+    const savedChat = saved?.page === 'chat' ? saved.chat : null;
+    let restoredChat = false;
+    if (savedChat && state.loaded) {
+        // 先等 ST 把角色/群组加载完；否则列表是空的，findRestoreChat 会误判对话不存在
+        const targetReady = await waitForRestoreTarget(savedChat);
+        if (restoreCancelled) return;
+        await appReady;
+        if (restoreCancelled) return;
+        if (targetReady) {
+            const item = await findRestoreChat(savedChat);
+            if (item) {
+                await openChat(item);
+                if (restoreCancelled) return;
+                const c = ctx();
+                restoredChat = document.body.classList.contains('wb-chat')
+                    && String(c.chatId || '') === String(item.chatId);
+            }
+        }
+    }
+    if (restoreCancelled) return;
+
+    restoringUi = false;
+    releaseBootChatHold();
+    if (restoredChat) {
+        const chat = currentChatUi();
+        persistUiPage('chat', chat ? { chat } : {});
+    } else if (savedChat && !state.loaded) {
+        // 对话列表没拉到（网络失败）：留着上次记录，下次刷新还能再试
+    } else if (document.body.classList.contains('wb-chat')) {
+        // 没找到上次的对话，但酒馆自己开了别的对话：按当前页面记
+        const chat = currentChatUi();
+        if (chat) persistUiPage('chat', { chat });
+        else persistUiPage('feed');
+    } else {
+        persistUiPage('feed');
+    }
 }
 
 
@@ -484,6 +660,7 @@ function feedCard(item) {
             <span class="wb-follow ${fav ? 'is-on' : ''}" data-fav="${esc(item.key)}">${fav ? '已关注' : '＋关注'}</span>
             <span class="wb-caret" data-menu="${esc(item.key)}">${ICON.chevron}</span>
         </div>
+        <div class="wb-card-topic" data-chat-topic>#${esc(item.chatName || item.chatId || item.name || '对话')}#</div>
         <div class="wb-card-body">${esc(item.preview || '（这个对话还没有内容）')}</div>
         ${gridMarkup(deco.images)}
         ${acts(stats.re ?? 0, stats.cm ?? 0, stats.like ?? 0)}
@@ -1282,15 +1459,17 @@ function togglePersonaFollow(id) {
 }
 
 /** 简易输入弹层：一个输入框 + 取消/确定 */
-function askName(title, placeholder, callback) {
+function askName(title, placeholder, callback, options = {}) {
     document.getElementById('wb-ask')?.remove();
     const box = document.createElement('div');
     box.id = 'wb-ask';
+    const initialValue = options.value != null ? String(options.value) : '';
+    const maxLength = Number(options.maxlength) > 0 ? Math.round(Number(options.maxlength)) : 20;
     box.innerHTML = `
         <div class="wb-sheet-mask" data-ask="cancel"></div>
         <div class="wb-sheet-panel">
             <div class="wb-sheet-title">${esc(title)}</div>
-            <label class="wb-decor-source"><input data-ask-input maxlength="20" placeholder="${esc(placeholder)}"></label>
+            <label class="wb-decor-source"><input data-ask-input maxlength="${maxLength}" placeholder="${esc(placeholder)}" value="${esc(initialValue)}"></label>
             <div class="wb-decor-actions">
                 <button class="wb-sheet-row is-cancel" data-ask="cancel">取消</button>
                 <button class="wb-sheet-row" data-ask="ok">确定</button>
@@ -1298,7 +1477,10 @@ function askName(title, placeholder, callback) {
         </div>`;
     document.body.appendChild(box);
     const input = box.querySelector('[data-ask-input]');
-    requestAnimationFrame(() => input?.focus());
+    requestAnimationFrame(() => {
+        input?.focus();
+        if (options.select) input?.select();
+    });
     box.addEventListener('click', event => {
         const action = event.target.closest('[data-ask]')?.dataset.ask;
         if (action === 'cancel') {
@@ -3001,6 +3183,7 @@ function openCardMenu(item) {
     showSheet(`
         <div class="wb-sheet-title">${esc(item.chatName)}</div>
         <button class="wb-sheet-row" data-pick="open">打开对话</button>
+        <button class="wb-sheet-row" data-pick="rename-chat">对话重命名</button>
         <button class="wb-sheet-row" data-pick="fav">${fav ? '取消收藏' : '收藏对话'}</button>
         <button class="wb-sheet-row" data-pick="decor">装饰对话卡片</button>
         <button class="wb-sheet-row is-danger" data-pick="delete">删除对话</button>
@@ -3011,6 +3194,9 @@ function openCardMenu(item) {
         } else if (pick === 'open') {
             closeSheet();
             void openChat(item);
+        } else if (pick === 'rename-chat') {
+            closeSheet();
+            renameChatTarget(item);
         } else if (pick === 'fav') {
             toggleFav(item);
             closeSheet();
@@ -3026,6 +3212,158 @@ function openCardMenu(item) {
                 await deleteChat(item);
             })();
         }
+    });
+}
+
+function migrateChatKey(oldKey, newKey) {
+    if (!oldKey || !newKey || oldKey === newKey) return false;
+    const store = wbSettings();
+    let moved = false;
+    if (Object.prototype.hasOwnProperty.call(store.favorites, oldKey)) {
+        store.favorites[newKey] = store.favorites[oldKey];
+        delete store.favorites[oldKey];
+        moved = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(store.cards, oldKey)) {
+        store.cards[newKey] = store.cards[oldKey];
+        delete store.cards[oldKey];
+        moved = true;
+    }
+    if (moved) {
+        try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+    }
+    return moved;
+}
+
+/**
+ * 只重命名当前对话的文件和指针，不调用原生 renameGroupOrCharacterChat。
+ * 原生改名后会 reloadCurrentChat()：整个 #chat 清空再重画，肉眼就是「下面的内容闪一下」。
+ * 这里只改文件、角色/群组的 chat 指针，并补一个 CHAT_RENAMED 事件，聊天 DOM 完全不动。
+ */
+async function renameCurrentChatFile(item, oldId, next) {
+    const c = ctx();
+    const body = {
+        is_group: Boolean(item.isGroup),
+        avatar_url: item.avatar,
+        original_file: `${oldId}.jsonl`,
+        renamed_file: `${next}.jsonl`,
+    };
+    if (body.original_file === body.renamed_file) return oldId;
+
+    const response = await fetch('/api/chats/rename', {
+        method: 'POST',
+        headers: c.getRequestHeaders(),
+        body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error('rename failed');
+    const data = await response.json();
+    if (data.error) throw new Error('rename error');
+    const finalName = String(data.sanitizedFileName || next).replace(/\.jsonl$/i, '');
+
+    if (item.isGroup) {
+        await renameGroupChat(item.group, oldId, finalName);
+    } else {
+        const character = (c.characters || []).find(x => x.avatar === item.avatar);
+        if (character && character.chat === oldId) {
+            character.chat = finalName;
+            const pole = document.getElementById('selected_chat_pole');
+            if (pole) pole.value = finalName;
+            // 只更新角色的 chat 指针（和脚本里的 updateRemoteChatName 同一接口），不走整套角色表单保存
+            try {
+                const merge = await fetch('/api/characters/merge-attributes', {
+                    method: 'POST',
+                    headers: c.getRequestHeaders(),
+                    body: JSON.stringify({ avatar: character.avatar, chat: finalName }),
+                });
+                if (!merge.ok) console.warn('[WB] 保存角色 chat 指针失败', merge.statusText);
+            } catch (error) {
+                console.warn('[WB] 保存角色 chat 指针失败', error);
+            }
+        }
+    }
+
+    try {
+        // 原生这条路径会先 reloadCurrentChat（会发 CHAT_CHANGED）再发 CHAT_RENAMED；
+        // 我们不 reload，但把事件补上，免得别的扩展手里还是旧 chatId。
+        if (c.eventTypes?.CHAT_CHANGED) await c.eventSource.emit(c.eventTypes.CHAT_CHANGED, finalName);
+    } catch { /* 忽略 */ }
+    try {
+        if (c.eventTypes?.CHAT_RENAMED) {
+            await c.eventSource.emit(c.eventTypes.CHAT_RENAMED, {
+                avatarId: body.avatar_url,
+                groupId: item.isGroup ? item.group : undefined,
+                oldFileName: body.original_file,
+                newFileName: `${finalName}.jsonl`,
+            });
+        }
+    } catch { /* 事件发不出去也不影响改名 */ }
+    return finalName;
+}
+
+function renameChatTarget(item) {
+    const oldId = String(item.chatId || '');
+    if (!oldId) return;
+    askName('重命名对话', oldId, async raw => {
+        const next = String(raw || '').trim().replace(/\.jsonl$/i, '');
+        if (!next || next === oldId) return;
+        const c = ctx();
+        const currentId = String(c.chatId || c.getCurrentChatId?.() || '');
+        // 当前打开的对话：自己改名（不调原生 → 不 reloadCurrentChat → 聊天区不闪）
+        const isCurrent = Boolean(currentId) && currentId === oldId;
+        const oldKey = item.key;
+        const beforeKeys = new Set(state.chats.map(chat => chat.key));
+        try {
+            let finalName = next;
+            if (isCurrent) {
+                finalName = await renameCurrentChatFile(item, oldId, next);
+            } else if (item.isGroup) {
+                await renameGroupOrCharacterChat({ groupId: item.group, oldFileName: oldId, newFileName: next });
+            } else {
+                const characterId = (c.characters || []).findIndex(x => x.avatar === item.avatar);
+                if (characterId === -1) {
+                    toast('找不到角色');
+                    return;
+                }
+                await renameGroupOrCharacterChat({ characterId, oldFileName: oldId, newFileName: next });
+            }
+            await refresh(true);
+            const owner = item.isGroup ? `g:${item.group}` : `c:${item.avatar}`;
+            const prefix = `${owner}::`;
+            const candidates = state.chats.filter(chat => chat.key.startsWith(prefix) && !beforeKeys.has(chat.key));
+            const renamed = candidates.find(chat => chat.chatId === finalName)
+                || candidates.find(chat => chat.chatName === prettyName(finalName))
+                || (candidates.length === 1 ? candidates[0] : null);
+            if (!renamed) return;
+            migrateChatKey(oldKey, renamed.key);
+            if (!item.isGroup) {
+                // ST 只更新“当前选中角色”的 chat 指针；改的不是当前角色时顺手保持一致
+                const character = (ctx().characters || []).find(x => x.avatar === item.avatar);
+                if (character && character.chat === oldId) character.chat = renamed.chatId;
+            }
+            renderFeed();
+            if (document.body.classList.contains('wb-chat')) syncChatbar();
+            toast('已重命名');
+        } catch (error) {
+            console.warn('[WB] 重命名对话失败', error);
+            toast('重命名失败');
+        }
+    }, { value: oldId, maxlength: 80, select: true });
+}
+
+function renameCurrentChat() {
+    const c = ctx();
+    const chatId = String(c.chatId || c.getCurrentChatId?.() || '');
+    if (!chatId) return;
+    const isGroup = Boolean(c.groupId);
+    const group = isGroup ? String(c.groupId) : '';
+    const avatar = isGroup ? '' : (c.characters?.[c.characterId]?.avatar || '');
+    renameChatTarget({
+        chatId,
+        chatName: prettyName(chatId),
+        isGroup,
+        group,
+        avatar,
+        key: chatKey({ avatar, group, chatId }),
     });
 }
 
@@ -3284,6 +3622,7 @@ function setView(view) {
     if (pendingMenuView && view !== 'menu') pendingMenuLeft = true;
     if (view !== 'people' && peopleSelectMode) resetPeopleSelection();
     state.view = view;
+    if (view === 'feed') persistUiPage('feed');
     const root = app();
     if (root) root.innerHTML = (RENDER[view] || RENDER.feed)();
     if (view === 'feed') void refresh();
@@ -3354,6 +3693,10 @@ async function openChat(item) {
         openingChat = null;
         leavingChat = false;
         updateMode();
+        if (document.body.classList.contains('wb-chat')) {
+            const chatUi = currentChatUi();
+            if (chatUi) persistUiPage('chat', { chat: chatUi });
+        }
     } catch (error) {
         console.warn('[WB] 打开对话失败', error);
         openingChat = null;
@@ -3398,6 +3741,16 @@ function updateMode() {
         state.returningChat = false;
         // 进聊天页：等原生把 .mes 画出来再装饰
         scheduleChatSync();
+    }
+
+    if (!restoringUi) {
+        if (emptyChat) {
+            // 真正停在首页（推荐/精选）才记；菜单、人物列表不算
+            if (state.view === 'feed' && !pendingMenuView && !state.returningChat) persistUiPage('feed');
+        } else {
+            const chat = currentChatUi();
+            if (chat) persistUiPage('chat', { chat });
+        }
     }
 }
 
@@ -3459,6 +3812,33 @@ function showCurtain() {
     }));
 }
 
+/**
+ * 启动恢复聊天时先用一块幕盖住 #wb-app 和原生界面，等对话真正打开再揭开。
+ * 不能像退出对话那样把 #wb-app 隐藏再用 #sheld 里的 #wb-cover：那样原生顶栏会从幕上面露出来。
+ * 这块幕挂在 body、层级高于 #wb-app，盖住整个屏幕（含原生顶栏）。
+ */
+function showBootCover() {
+    let el = document.getElementById('wb-boot-cover');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'wb-boot-cover';
+        document.body.appendChild(el);
+    }
+    el.classList.add('is-on');
+}
+
+function hideBootCover() {
+    document.getElementById('wb-boot-cover')?.remove();
+}
+
+/** 解除启动时的遮罩；该显示首页还是聊天交给 updateMode 判断 */
+function releaseBootChatHold() {
+    if (!bootChatHold) return;
+    bootChatHold = false;
+    hideBootCover();
+    updateMode();
+}
+
 function preShowFeed() {
     leavingChat = true;
     setTimeout(() => { leavingChat = false; }, 2000);
@@ -3469,6 +3849,7 @@ function preShowFeed() {
         if (!pendingMenuLeft && state.view !== 'menu') setView('menu');
     } else if (state.view !== 'feed') setView('feed');
     else renderFeed();
+    if (!pendingMenuView) persistUiPage('feed');
 }
 
 function closeChatNow() {
@@ -3635,8 +4016,10 @@ function buildChatbar() {
         const action = event.target.closest('[data-wb]')?.dataset.wb;
         if (action === 'back') {
             closeChatNow();
-        } else if (action === 'pill' || action === 'more') {
-            // 胶囊和 ⋯ 都打开同一个菜单（胶囊不再跳菜单页）
+        } else if (action === 'pill') {
+            // 胶囊点对话名 = 重命名当前对话；⋯ 仍然打开聊天菜单
+            renameCurrentChat();
+        } else if (action === 'more') {
             openChatMenu();
         }
     });
@@ -3713,7 +4096,7 @@ function openWeBlogMenu() {
 
 const LOOK_FONT_MAX = 3;
 const FONT_SONG = '"Songti SC", "SimSun", "宋体", STSong, serif';
-const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false };
+const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0' };
 
 function lookStore() {
     const store = wbSettings();
@@ -3729,6 +4112,11 @@ function lookStore() {
     if (!Array.isArray(look.fonts)) look.fonts = [];
     if (typeof look.fontId !== 'string') look.fontId = '';
     if (typeof look.globalFont !== 'boolean') look.globalFont = false;
+    if (typeof look.topicColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(look.topicColor.trim())) {
+        look.topicColor = DEFAULT_LOOK.topicColor;
+    } else {
+        look.topicColor = look.topicColor.trim().toLowerCase();
+    }
     return look;
 }
 
@@ -3830,6 +4218,7 @@ function applyLook() {
     const look = lookStore();
     const body = document.body;
     body.style.setProperty('--wb-msg-size', `${look.size}px`);
+    body.style.setProperty('--wb-topic-color', look.topicColor);
     let family = '';
     if (look.font === 'song') {
         family = FONT_SONG;
@@ -3854,6 +4243,9 @@ function setLook(patch) {
     }
     if (['default', 'song', 'custom'].includes(patch.font)) look.font = patch.font;
     if (typeof patch.globalFont === 'boolean') look.globalFont = patch.globalFont;
+    if (typeof patch.topicColor === 'string' && /^#[0-9a-f]{6}$/i.test(patch.topicColor.trim())) {
+        look.topicColor = patch.topicColor.trim().toLowerCase();
+    }
     try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
     applyLook();
     renderLook();
@@ -3998,6 +4390,14 @@ function buildLook() {
                     <button class="wb-look-link" data-look="theme-colors">去「用户设置 · 主题颜色 · 主要文本」改</button>
                     <p class="wb-look-note">斜体 / 引用 / 链接也跟随主题颜色；界面底色固定白色。</p>
                 </div>
+                <div class="wb-look-group">
+                    <div class="wb-look-row">
+                        <span class="wb-look-label">对话名颜色</span>
+                        <input type="color" class="wb-look-topic-color" data-look="topic-color" aria-label="首页对话名颜色">
+                        <button type="button" class="wb-look-topic-reset" data-look="topic-reset" aria-label="恢复默认对话名颜色">默认</button>
+                    </div>
+                    <p class="wb-look-note">首页卡片正文前的 #对话名# 用这个颜色。</p>
+                </div>
             </div>
             <input type="file" class="wb-look-font-file" accept=".ttf,.otf,.woff,.woff2">
         </section>
@@ -4069,7 +4469,16 @@ function buildLook() {
             setLook({ globalFont: !lookStore().globalFont });
             return;
         }
+        if (action === 'topic-reset') {
+            setLook({ topicColor: DEFAULT_LOOK.topicColor });
+            return;
+        }
         if (action === 'theme-colors') openThemeColors();
+    });
+    box.addEventListener('input', event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const input = target?.closest('[data-look="topic-color"]');
+        if (input && /^#[0-9a-f]{6}$/i.test(input.value)) setLook({ topicColor: input.value });
     });
     box.querySelector('.wb-look-font-file')?.addEventListener('change', async event => {
         const input = event.target;
@@ -4199,6 +4608,15 @@ function renderLook() {
         const color = getComputedStyle(document.body).getPropertyValue('--wb-msg-text').trim()
             || getComputedStyle(box).color;
         swatch.style.background = color.trim() || '#333';
+    }
+
+    const topicInput = box.querySelector('.wb-look-topic-color');
+    if (topicInput && topicInput.value.toLowerCase() !== look.topicColor.toLowerCase()) {
+        topicInput.value = look.topicColor;
+    }
+    const topicReset = box.querySelector('.wb-look-topic-reset');
+    if (topicReset) {
+        topicReset.disabled = look.topicColor.toLowerCase() === DEFAULT_LOOK.topicColor.toLowerCase();
     }
 }
 
@@ -4447,11 +4865,11 @@ function decorateMessages() {
             </div>`;
         block.insertBefore(head, block.firstChild);
 
-        // 正文最下面那条蓝色「……全文 ›」：左边点=上一版，右边 ›=下一版（最后一楼 = 重 roll）
+        // 正文最下面那条蓝色「……全文 ›」：「……」= 上一版，「全文 ›」= 下一版（最后一楼 = 重 roll）
         if (!isUser) {
             const verLine = document.createElement('div');
             verLine.className = 'wb-verline';
-            verLine.innerHTML = '<span class="wb-ver-full" data-wbver="prev">……全文</span><span class="wb-ver-arrow" data-wbver="next">›</span>';
+            verLine.innerHTML = '<span class="wb-ver-prev" data-wbver="prev">……</span><span class="wb-ver-full" data-wbver="next">全文</span><span class="wb-ver-arrow" data-wbver="next">›</span>';
             const textNode = block.querySelector('.mes_text');
             if (textNode) textNode.insertAdjacentElement('afterend', verLine);
             else block.appendChild(verLine);
@@ -4838,6 +5256,10 @@ function openMessageMenu(mes) {
 
 // ---------------------------------------------------------------- 版本（原地左右翻）
 
+// 连点版本时，前一次切换的「回位/兜底」定时器必须作废；锚定恢复用独立定时器
+let versionScrollToken = 0;
+let versionAnchorTimer = 0;
+
 /** 切到指定版本：老楼层 ST 不让 swipe，自己改 swipe_id + mes 再重画 */
 function switchVersion(mesid, index) {
     const c = ctx();
@@ -4846,6 +5268,21 @@ function switchVersion(mesid, index) {
     const total = message.swipes.length;
     const next = Math.max(0, Math.min(total - 1, Number(index)));
     if (!Number.isFinite(next) || next === Number(message.swipe_id ?? 0)) return;
+    const token = ++versionScrollToken;
+    const chatEl = document.getElementById('chat');
+    const scrollBefore = chatEl?.scrollTop ?? 0;
+    // 切之前记下「……全文 ›」那一行的屏幕位置：切完要让它留在原地，不能跟着长文本跑丢
+    const lineBefore = document.querySelector(`#chat .mes[mesid="${mesid}"] .wb-verline`);
+    const lineTopBefore = lineBefore ? lineBefore.getBoundingClientRect().top : null;
+    // 换版本会改这一楼的高度，先关滚动锚定（1.2s 后统一恢复；连点不会把 none 留死）
+    if (chatEl) {
+        chatEl.style.overflowAnchor = 'none';
+        clearTimeout(versionAnchorTimer);
+        versionAnchorTimer = setTimeout(() => {
+            versionAnchorTimer = 0;
+            if (chatEl) chatEl.style.overflowAnchor = '';
+        }, 1200);
+    }
     // 先把当前显示的内容写回 swipes，手动编辑过的不会丢
     message.swipes[Number(message.swipe_id ?? 0)] = message.mes;
     message.swipe_id = next;
@@ -4864,6 +5301,38 @@ function switchVersion(mesid, index) {
         // updateMessageBlock 会冲掉我们的装饰，补回来
         decorateMessages();
     }
+    const restoreVersionScroll = () => {
+        if (token !== versionScrollToken || !chatEl) return;
+        const max = Math.max(0, chatEl.scrollHeight - chatEl.clientHeight);
+        const lineNow = document.querySelector(`#chat .mes[mesid="${mesid}"] .wb-verline`);
+        if (lineNow && lineTopBefore !== null) {
+            // 让「……全文 ›」回到切换前的屏幕位置
+            const delta = lineNow.getBoundingClientRect().top - lineTopBefore;
+            chatEl.scrollTop = Math.max(0, Math.min(max, chatEl.scrollTop + delta));
+            return;
+        }
+        chatEl.scrollTop = Math.min(scrollBefore, max);
+    };
+    // 兜底：布局稳定后那一行不在视口里就滚回中间
+    const ensureVersionLineVisible = () => {
+        if (token !== versionScrollToken || !chatEl) return;
+        const line = document.querySelector(`#chat .mes[mesid="${mesid}"] .wb-verline`);
+        if (!line) return;
+        const chatRect = chatEl.getBoundingClientRect();
+        const rect = line.getBoundingClientRect();
+        if (rect.top >= chatRect.top + 4 && rect.bottom <= chatRect.bottom - 4) return;
+        const max = Math.max(0, chatEl.scrollHeight - chatEl.clientHeight);
+        const offset = rect.top - chatRect.top + chatEl.scrollTop;
+        chatEl.scrollTop = Math.max(0, Math.min(max, offset - (chatEl.clientHeight - rect.height) / 2));
+    };
+    restoreVersionScroll();
+    ensureVersionLineVisible();
+    requestAnimationFrame(() => {
+        restoreVersionScroll();
+        ensureVersionLineVisible();
+        setTimeout(() => { restoreVersionScroll(); ensureVersionLineVisible(); }, 240);
+        setTimeout(ensureVersionLineVisible, 600);
+    });
     try { saveChatConditional(); } catch { /* 忽略 */ }
     // 版本数变了，底部的评论数要跟着改
     syncFootCounts();
@@ -5046,6 +5515,11 @@ function mount() {
     document.body.appendChild(root);
     state.mounted = true;
     root.addEventListener('click', event => {
+        // 用户已经动手了：放弃启动恢复，先按当前可见页面记下来（后面 openChat 等会再写自己的）
+        if (restoringUi) {
+            cancelUiRestore();
+            if (document.body.classList.contains('wb-home')) persistUiPage('feed');
+        }
         // 九宫格图片：点开大图预览
         const gridImg = event.target.closest('.wb-grid img');
         if (gridImg && openViewerFromImg(gridImg)) return;
@@ -5082,6 +5556,7 @@ function mount() {
         const tab = event.target.closest('[data-tab]');
         if (tab) {
             state.tab = tab.dataset.tab;
+            persistUiPage('feed');
             renderFeed();
             return;
         }
@@ -5294,6 +5769,10 @@ function mount() {
 
     // 用户/角色列表的搜索：只重画行，别整页重绘（否则输入框会失焦）
     root.addEventListener('input', event => {
+        if (restoringUi) {
+            cancelUiRestore();
+            if (document.body.classList.contains('wb-home')) persistUiPage('feed');
+        }
         const peopleInput = event.target.closest('[data-people-search]');
         if (peopleInput) {
             peopleStore().query = peopleInput.value;
@@ -5741,12 +6220,20 @@ function syncTextColor() {
 
 function start() {
     if (!isMobile()) return;
+    const savedUi = readUiState();
+    if (savedUi?.tab === 'recommend' || savedUi?.tab === 'featured') state.tab = savedUi.tab;
+    lastUiJson = savedUi ? JSON.stringify(savedUi) : '';
+    bootChatHold = savedUi?.page === 'chat' && Boolean(savedUi.chat?.chatId);
+    restoringUi = true;
+    const appReady = waitForAppReady();
     mount();
+    if (bootChatHold) showBootCover();
     wireEvents();
     syncTextColor();
     applyLook();
     bootAiFolds();
     void refresh();
+    void restoreLastUi(savedUi, appReady);
 }
 
 if (document.readyState === 'loading') {
