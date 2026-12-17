@@ -86,12 +86,17 @@ function isMobile() {
 
 /** 手机地址栏会吃掉 100vh：用 visualViewport 量真实可见高度写进 --wb-vh */
 let lastViewportHeight = 0;
+let viewportRaf = 0;
 function updateViewportHeight() {
-    const height = Math.round(window.visualViewport?.height || window.innerHeight);
-    if (height > 0 && height !== lastViewportHeight) {
-        lastViewportHeight = height;
-        document.body.style.setProperty('--wb-vh', `${height}px`);
-    }
+    if (viewportRaf) return;
+    viewportRaf = requestAnimationFrame(() => {
+        viewportRaf = 0;
+        const height = Math.round(window.visualViewport?.height || window.innerHeight);
+        if (height > 0 && height !== lastViewportHeight) {
+            lastViewportHeight = height;
+            document.body.style.setProperty('--wb-vh', `${height}px`);
+        }
+    });
 }
 
 function esc(value) {
@@ -3849,7 +3854,9 @@ function scheduleChatSync() {
     clearTimeout(chatSyncRetry);
     chatSyncRetry = setTimeout(() => {
         chatSyncRetry = 0;
-        if (!state.home) updateChat();
+        if (state.home) return;
+        // 只有确实还有没装饰的楼层才补跑（ST 晚画 .mes 的兜底）；已经全部画好就别再白跑一轮
+        if (document.querySelector('#chat .mes:not([data-wb])')) updateChat();
     }, 450);
 }
 
