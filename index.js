@@ -457,8 +457,8 @@ const VIP_ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ'];
 const VERIFY_LABEL = { none: '无', yellow: '黄V', blue: '蓝V', gold: '金V', red: '红V' };
 const VIP_LABEL = { gold: '金', silver: '银', red: '红' };
 
-/** 认证 V：type 取 VERIFY_TYPES 的键 */
-function verifyBadge(type = 'yellow') {
+/** 认证 V：type 取 VERIFY_TYPES 的键；没传/没设就什么都不画（不能默认黄V） */
+function verifyBadge(type = '') {
     const conf = VERIFY_TYPES[type];
     if (!conf || !conf.label) return '';
     return `<span class="wb-badge" data-v="${esc(type)}">${conf.label}</span>`;
