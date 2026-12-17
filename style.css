@@ -1730,7 +1730,7 @@
         width: auto !important;
     }
 
-    body.wb-chat #rightSendForm > *:not(#send_but) {
+    body.wb-chat #rightSendForm > *:not(#send_but):not(#mes_stop) {
         display: none !important;
     }
 
@@ -2440,6 +2440,42 @@
 
     body.wb-chat #send_but:not(.displayNone) {
         opacity: 1;
+    }
+
+    /* 用原生 #mes_stop 停止生成：展开输入区时是一个「停止」按钮，收起时在底栏另放一颗 */
+    body.wb-chat #mes_stop {
+        width: auto !important;
+        height: 24px !important;
+        min-width: 42px;
+        margin: 0;
+        padding: 1px 10px !important;
+        box-sizing: border-box;
+        border: 0;
+        border-radius: 9px;
+        background: #ff8200 !important;
+        color: #fff !important;
+        font-family: inherit !important;
+        font-size: 11px;
+        line-height: 1;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+    }
+
+    body.wb-chat #mes_stop i {
+        display: none !important;
+    }
+
+    body.wb-chat #mes_stop::before {
+        content: "停止";
+        font-family: inherit;
+        font-size: 11px;
+        color: #fff;
+    }
+
+    body.wb-chat[data-generating="true"] #send_but,
+    body.wb-chat[data-swiping="true"] #send_but {
+        display: none !important;
     }
 
     /* 硬性两行：第一行输入框，第二行按钮（grid 定死，不依赖 flex 换行） */
@@ -6140,6 +6176,15 @@
         stroke-width: 1.7;
         stroke-linecap: round;
         stroke-linejoin: round;
+    }
+
+    body.wb-chat #wb-inputbar .wb-ib-stop {
+        display: none;
+        color: #ff8200;
+    }
+
+    body.wb-chat[data-generating="true"] #wb-inputbar .wb-ib-stop {
+        display: flex;
     }
 
     /* 收起态：原生输入区藏起来；旧的「聊天页 #wb-inputbar display:none !important」规则要盖回去 */

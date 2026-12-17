@@ -64,6 +64,7 @@ const ICON = {
     menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
     // 底部评论栏：分享（三个节点）/ 带星星的评论气泡（照用户给的图）
     share: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.4"/><circle cx="17" cy="5.8" r="2.4"/><circle cx="17" cy="18.2" r="2.4"/><path d="M8.2 10.9l6.6-3.8M8.2 13.1l6.6 3.8"/></svg>',
+    stop: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>',
     sparkComment: '<svg viewBox="0 0 24 24"><path d="M4 5.5h11.5a2 2 0 0 1 2 2v6.6a2 2 0 0 1-2 2H9.2L5 19.2v-3.1H4a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2z"/><path d="M19.6 2.6l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/></svg>',
     emoji: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5a4 4 0 0 0 7 0"/><circle cx="9" cy="10" r=".6" fill="currentColor"/><circle cx="15" cy="10" r=".6" fill="currentColor"/></svg>',
     plus: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>',
@@ -3988,6 +3989,7 @@ function buildInputbar() {
             <span class="wb-ib-avatar">${thumb ? `<img src="${esc(thumb)}" alt="" onerror="this.remove()">` : ''}</span>
             <span class="wb-ib-text">和当前<b class="wb-ib-count">0</b>人一起讨论</span>
         </span>
+        <span class="wb-ib-btn wb-ib-stop" data-wb-ib="stop" title="停止生成">${ICON.stop}</span>
         <span class="wb-ib-btn" data-wb-ib="share" title="转发 / 更多">${ICON.share}</span>
         <span class="wb-ib-btn" data-wb-ib="comment" title="评论">${ICON.sparkComment}</span>`;
     host.appendChild(bar);
@@ -4005,6 +4007,11 @@ function buildInputbar() {
         if (act === 'comment') {
             event.stopPropagation();
             toggleIdleMenu('extensionsMenu', event.target.closest('[data-wb-ib]'));
+            return;
+        }
+        if (act === 'stop') {
+            event.stopPropagation();
+            document.getElementById('mes_stop')?.click();
             return;
         }
         closeIdleMenus();
