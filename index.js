@@ -5138,46 +5138,43 @@ function syncFootCounts() {
     }
 }
 
-/** 思考链：默认收起，点卡片右上 ⌄ 展开；展开时楼层右侧出现三个按钮 */
+/** 思考链：默认收起，点日期前「热门」展开；展开时楼层右侧出现三个按钮 */
 function mountReasoning(mes) {
     const details = mes.querySelector('.mes_reasoning_details');
-    const hot = mes.querySelector('.wb-hot');
     const text = details?.querySelector('.mes_reasoning')?.textContent?.trim() || '';
     if (!details || !text) {
-        hot?.remove();
+        mes.classList.remove('has-reasoning', 'wb-reasoning-open');
+        mes.querySelector('.wb-reasoning-tools')?.remove();
         return;
     }
+    // 已经挂好就不用重做：流式输出时这里会被反复调用
+    if (mes.classList.contains('has-reasoning') && mes.querySelector('.wb-reasoning-tools')) return;
     mes.classList.add('has-reasoning');
-    // 日期前面那个黄框「热门」= 展开/收起思考过程（名字旁的 ⌄ 改成开装饰卡片了）
-    const toggle = event => {
-        event.stopPropagation();
-        const open = !mes.classList.contains('wb-reasoning-open');
-        mes.classList.toggle('wb-reasoning-open', open);
-        details.open = open;
-    };
-    hot?.addEventListener('click', toggle);
 
-    const tools = document.createElement('div');
-    tools.className = 'wb-reasoning-tools';
-    tools.innerHTML = `<button data-wb-r="close" title="收起">${ICON.up}</button>
-        <button data-wb-r="copy" title="复制">${ICON.copy}</button>
-        <button data-wb-r="edit" title="编辑">${ICON.pen}</button>`;
-    // 放在日期那一行的右端，和日期对齐
-    const metaRow = mes.querySelector('.wb-meta-row');
-    (metaRow || mes.querySelector('.wb-card-main') || details.parentNode).appendChild(tools);
-    tools.addEventListener('click', event => {
-        const action = event.target.closest('[data-wb-r]')?.dataset.wbR;
-        if (!action) return;
-        event.stopPropagation();
-        if (action === 'close') {
-            mes.classList.remove('wb-reasoning-open');
-            details.open = false;
-        } else if (action === 'copy') {
-            void navigator.clipboard?.writeText(text);
-        } else if (action === 'edit') {
-            editMessage(mes);
-        }
-    });
+    if (!mes.querySelector('.wb-reasoning-tools')) {
+        const tools = document.createElement('div');
+        tools.className = 'wb-reasoning-tools';
+        tools.innerHTML = `<button data-wb-r="close" title="收起">${ICON.up}</button>
+            <button data-wb-r="copy" title="复制">${ICON.copy}</button>
+            <button data-wb-r="edit" title="编辑">${ICON.pen}</button>`;
+        // 放在日期那一行的右端，和日期对齐
+        const metaRow = mes.querySelector('.wb-meta-row');
+        (metaRow || mes.querySelector('.wb-card-main') || details.parentNode).appendChild(tools);
+        tools.addEventListener('click', event => {
+            const action = event.target.closest('[data-wb-r]')?.dataset.wbR;
+            if (!action) return;
+            event.stopPropagation();
+            if (action === 'close') {
+                mes.classList.remove('wb-reasoning-open');
+                details.open = false;
+            } else if (action === 'copy') {
+                const current = details.querySelector('.mes_reasoning')?.textContent?.trim() || '';
+                if (current) void navigator.clipboard?.writeText(current);
+            } else if (action === 'edit') {
+                editMessage(mes);
+            }
+        });
+    }
 }
 
 /** 进入原生编辑：点那颗铅笔，ST 会把正文换成编辑框并露出图标按钮
@@ -5543,6 +5540,18 @@ function bindChatActions() {
         // 九宫格图片：点开大图预览
         const gridImg = event.target.closest('.wb-grid img');
         if (gridImg && openViewerFromImg(gridImg)) return;
+        // 日期前的「热门」= 展开/收起思考过程；没有思考过程时也保留按钮（和 srBook 的作者标签一致）
+        const reasoningToggle = event.target.closest('[data-reasoning-toggle]');
+        if (reasoningToggle) {
+            event.stopPropagation();
+            const rMes = reasoningToggle.closest('.mes');
+            if (!rMes) return;
+            const rDetails = rMes.querySelector('.mes_reasoning_details');
+            const open = !rMes.classList.contains('wb-reasoning-open');
+            rMes.classList.toggle('wb-reasoning-open', open);
+            if (rDetails) rDetails.open = open;
+            return;
+        }
         // 编辑完成/取消：把「编辑中」标记去掉，底部那行回来
         const editingMes = event.target.closest('.mes')?.classList.contains('wb-editing') ? event.target.closest('.mes') : null;
         if (editingMes && event.target.closest('.mes_edit_done, .mes_edit_cancel')) {
@@ -5621,6 +5630,41 @@ function bindChatActions() {
     }, { passive: true });
     for (const type of ['pointerup', 'pointercancel', 'pointermove']) {
         chat.addEventListener(type, cancelPress, { passive: true });
+    }
+
+    // 流式生成 / 编辑 / 切版本时，思考过程 DOM 会晚到或变化；观察到后及时补挂工具条
+    if (typeof MutationObserver === 'function') {
+        const pendingMes = new Set();
+        let pendingRaf = 0;
+        const flushReasoning = () => {
+            pendingRaf = 0;
+            for (const mes of pendingMes) {
+                pendingMes.delete(mes);
+                if (mes.isConnected && mes.hasAttribute('data-wb') && !mes.classList.contains('wb-system')) mountReasoning(mes);
+            }
+        };
+        const scheduleReasoning = mes => {
+            if (!mes) return;
+            pendingMes.add(mes);
+            if (!pendingRaf) pendingRaf = requestAnimationFrame(flushReasoning);
+        };
+        const isReasoningEl = node => node instanceof Element && (
+            node.matches('.mes_reasoning_details, .mes_reasoning, .mes_reasoning_header, .mes_reasoning_summary')
+            || Boolean(node.querySelector('.mes_reasoning_details, .mes_reasoning'))
+        );
+        new MutationObserver(records => {
+            for (const record of records) {
+                const target = record.target instanceof Element ? record.target : record.target?.parentElement;
+                if (target?.closest('.mes_reasoning_details, .mes_reasoning, .mes_reasoning_header, .mes_reasoning_summary')) {
+                    scheduleReasoning(target.closest('.mes'));
+                    continue;
+                }
+                for (const node of record.addedNodes) {
+                    if (!(node instanceof Element)) continue;
+                    if (isReasoningEl(node)) scheduleReasoning(node.closest('.mes'));
+                }
+            }
+        }).observe(chat, { childList: true, subtree: true, characterData: true });
     }
 
     // 点别处 / 滚动就收起转发菜单（#chat 被重建时别重复绑 document 监听）
