@@ -1621,7 +1621,9 @@
         display: none !important;
     }
 
-    body.wb-chat #chat .mes:has(.mes_reasoning_details[data-has-content="true"]) .wb-hot {
+    /* 用 ST 自己打在 .mes 上的 reasoning 类（隐藏推理 state=hidden 时排除），
+       不再用逐楼层的 :has；后者在流式更新正文时会被反复重新匹配。 */
+    body.wb-chat #chat .mes.reasoning:not([data-reasoning-state="hidden"]) .wb-hot {
         display: inline-flex !important;
     }
 
