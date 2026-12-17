@@ -1,4 +1,4 @@
-import { renameGroupOrCharacterChat, saveChatConditional, select_selected_character, updateMessageBlock } from '../../../../script.js';
+import { renameGroupOrCharacterChat, saveChatConditional, saveSettings, select_selected_character, updateMessageBlock } from '../../../../script.js';
 import { addTagsToEntity, removeTagFromEntity } from '../../../tags.js';
 import { setUserAvatar } from '../../../personas.js';
 import { world_info, charSetAuxWorlds } from '../../../world-info.js';
@@ -211,6 +211,7 @@ function wbSettings() {
     if (!c.extensionSettings.wb || typeof c.extensionSettings.wb !== 'object') c.extensionSettings.wb = {};
     const store = c.extensionSettings.wb;
     if (!store.favorites || typeof store.favorites !== 'object') store.favorites = {};
+    if (!store.groupFollowing || typeof store.groupFollowing !== 'object') store.groupFollowing = {};
     if (!store.cards || typeof store.cards !== 'object') store.cards = {};
     return store;
 }
@@ -224,6 +225,19 @@ function toggleFav(item) {
     if (store.favorites[item.key]) delete store.favorites[item.key];
     else store.favorites[item.key] = Date.now();
     try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+}
+
+function isGroupFollowed(groupId, store = wbSettings()) {
+    return Boolean(store.groupFollowing?.[groupId]);
+}
+
+function toggleGroupFollow(groupId) {
+    if (!groupId) return;
+    const store = wbSettings();
+    if (store.groupFollowing[groupId]) delete store.groupFollowing[groupId];
+    else store.groupFollowing[groupId] = Date.now();
+    try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+    if (state.view === 'feed') renderFeed();
 }
 
 function toast(message) {
@@ -588,13 +602,23 @@ function openCharDecor(avatar, label = '') {
             return;
         }
         if (action === 'save') {
+            const saveBtn = box.querySelector('[data-cd="save"]');
+            if (saveBtn?.disabled) return;
+            if (saveBtn) saveBtn.disabled = true;
             const verify = box.querySelector('[data-cd-select="verify"]')?.value || '';
             if (verify) deco.verify = verify;
             else delete deco.verify;
             const lv = Math.round(Number(box.querySelector('[data-cd-level]')?.value) || 0);
             deco.level = lv >= 0 && lv <= 6 ? lv : 0;
             deco.vipStyle = box.querySelector('[data-cd-select="vipStyle"]')?.value || 'gold';
-            try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+            // 认证/会员这类装饰以前走 saveSettingsDebounced（1s 防抖），点完保存马上刷新会丢；
+            // 这里直接调原生 saveSettings，并等 SETTINGS_UPDATED 确认确实写进服务器后再关面板。
+            const saved = await saveSettingsConfirmed();
+            if (saveBtn) saveBtn.disabled = false;
+            if (!saved) {
+                toast('保存失败');
+                return;
+            }
             box.remove();
             refreshDecorViews();
             toast('已保存');
@@ -642,7 +666,8 @@ function footSignature(re, total, like) {
 
 function feedCard(item) {
     const store = wbSettings();
-    const fav = isFav(item, store);
+    // 卡片上的「关注」= 关注这个角色/群组，不是收藏对话；收藏对话在 ⌄ 菜单里
+    const followed = item.isGroup ? isGroupFollowed(item.group, store) : Boolean(charOf(item.avatar)?.fav);
     const deco = cardDeco(item.key, store);
     const charD = item.avatar ? charDeco(item.avatar, store) : null;
     const stats = deco.stats || {};
@@ -657,7 +682,9 @@ function feedCard(item) {
                 </div>
                 <div class="wb-card-meta">${esc(item.dateText)} · 来自 ${esc(deco.source || '微博轻享版')}</div>
             </div>
-            <span class="wb-follow ${fav ? 'is-on' : ''}" data-fav="${esc(item.key)}">${fav ? '已关注' : '＋关注'}</span>
+            ${item.isGroup
+                ? `<span class="wb-follow ${followed ? 'is-on' : ''}" data-fav-group="${esc(item.group)}">${followed ? '已关注' : '＋关注'}</span>`
+                : `<span class="wb-follow ${followed ? 'is-on' : ''}" data-fav-char="${esc(item.avatar)}">${followed ? '已关注' : '＋关注'}</span>`}
             <span class="wb-caret" data-menu="${esc(item.key)}">${ICON.chevron}</span>
         </div>
         <div class="wb-card-topic" data-chat-topic>#${esc(item.chatName || item.chatId || item.name || '对话')}#</div>
@@ -688,7 +715,7 @@ function viewFeed() {
         : (list.length
             ? list.map(feedCard).join('')
             : (state.tab === 'featured'
-                ? '<div class="wb-empty">还没有收藏的对话<br><span>点卡片上的「＋关注」收藏</span></div>'
+                ? '<div class="wb-empty">还没有收藏的对话<br><span>点卡片右侧 ⌄ 里的「收藏对话」收藏</span></div>'
                 : '<div class="wb-empty">还没有对话<br><span>去酒馆里开一个吧</span></div>'));
 
     const meId = currentPersonaId();
@@ -795,7 +822,10 @@ async function toggleCharFav(avatar) {
     if (index < 0) return;
     const char = chars[index];
     const next = !char.fav;
-    const refreshView = () => setView(state.view === 'chars' ? 'chars' : 'menu');
+    const refreshView = () => {
+        if (state.view === 'feed') renderFeed();
+        else setView(state.view === 'chars' ? 'chars' : 'menu');
+    };
     char.fav = next;
     refreshView();
     try {
@@ -1969,7 +1999,7 @@ function openWorldSheet(id) {
             return;
         }
         if (pick === 'save') void saveWorldSheet();
-    });
+    }, 'wb-world-panel');
 }
 
 async function saveWorldSheet() {
@@ -2824,6 +2854,34 @@ function persistDeco(scope = 'message') {
     try { saveChatConditional(); } catch { /* 忽略 */ }
 }
 
+/** 立即保存设置并等原生 SETTINGS_UPDATED 确认；失败时返回 false。
+ *  认证/会员装饰不能再走 saveSettingsDebounced：它有 1s 防抖，点保存马上刷新会丢。 */
+async function saveSettingsConfirmed(timeout = 5000) {
+    const c = ctx();
+    const source = c.eventSource;
+    const type = c.eventTypes?.SETTINGS_UPDATED;
+    if (!source || !type || typeof source.on !== 'function') {
+        try { await saveSettings(); return true; } catch (error) { console.warn('[WB] 保存设置失败', error); return false; }
+    }
+    return new Promise(resolve => {
+        let done = false;
+        let timer = null;
+        const finish = ok => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            source.removeListener?.(type, onSaved);
+            resolve(ok);
+        };
+        const onSaved = () => finish(true);
+        source.on(type, onSaved);
+        timer = setTimeout(() => finish(false), timeout);
+        (async () => {
+            try { await saveSettings(); } catch (error) { console.warn('[WB] 保存设置失败', error); finish(false); }
+        })();
+    });
+}
+
 function pickImageFile() {
     return new Promise(resolve => {
         // 不能用 display:none 的 input，Android 会忽略 click（srBook §6.13）
@@ -3162,11 +3220,11 @@ function closeSheet() {
     document.getElementById('wb-sheet')?.remove();
 }
 
-function showSheet(html, onPick) {
+function showSheet(html, onPick, panelClass = '') {
     closeSheet();
     const sheet = document.createElement('div');
     sheet.id = 'wb-sheet';
-    sheet.innerHTML = `<div class="wb-sheet-mask"></div><div class="wb-sheet-panel">${html}</div>`;
+    sheet.innerHTML = `<div class="wb-sheet-mask"></div><div class="wb-sheet-panel${panelClass ? ` ${panelClass}` : ''}">${html}</div>`;
     document.body.appendChild(sheet);
     sheet.addEventListener('click', event => {
         if (event.target.classList.contains('wb-sheet-mask')) {
@@ -3630,6 +3688,26 @@ function setView(view) {
 
 let openingChat = null;
 
+/** 进对话要等 ST 把角色/聊天文件和全部楼层画完（长对话约 0.9s），这期间先盖一层加载页，
+ *  否则首页毫无反应，用户会以为没点进去。 */
+function showChatOpening(item) {
+    hideChatOpening();
+    const box = document.createElement('div');
+    box.id = 'wb-chat-opening';
+    const name = item?.name || '对话';
+    const sub = item?.chatName && item.chatName !== name ? item.chatName : '';
+    box.innerHTML = `
+        <div class="wb-co-dots"><i></i><i></i><i></i></div>
+        <div class="wb-co-title">正在打开对话…</div>
+        <div class="wb-co-name">${esc(name)}</div>
+        ${sub ? `<div class="wb-co-sub">${esc(sub)}</div>` : ''}`;
+    document.body.appendChild(box);
+}
+
+function hideChatOpening() {
+    document.getElementById('wb-chat-opening')?.remove();
+}
+
 function chatOpenReady(opening) {
     const c = ctx();
     if (opening.isGroup) {
@@ -3668,6 +3746,7 @@ async function openChat(item) {
     };
     openingChat = opening;
     try {
+        showChatOpening(item);
         if (item.isGroup) {
             // 同样是先选中群组；否则 selected_group 为空，群里点开任意聊天都没有群上下文。
             await openGroupById(String(item.group));
@@ -3703,6 +3782,7 @@ async function openChat(item) {
         updateMode();
     } finally {
         if (openingChat === opening) openingChat = null;
+        hideChatOpening();
     }
 }
 
@@ -3872,8 +3952,8 @@ function closeIdleMenus() {
     }
 }
 
-/** 收起态的两个原生菜单：手动显示并固定在评论栏/评论区上方 */
-function toggleIdleMenu(id) {
+/** 收起态的两个原生菜单：手动显示并固定在评论栏/评论区上方，横向对齐被点的按钮 */
+function toggleIdleMenu(id, trigger = null) {
     const menu = document.getElementById(id);
     if (!menu) return;
     const wasOpen = menu.classList.contains('wb-idle-menu');
@@ -3887,6 +3967,13 @@ function toggleIdleMenu(id) {
     const bottom = open && form ? Math.round(form.getBoundingClientRect().height) + 8 : 64;
     menu.style.setProperty('--wb-menu-bottom', `${bottom}px`);
     menu.style.display = 'block';
+    // 分享/评论按钮在评论栏右侧，菜单要跟着按钮走；展开态同理跟 😊/＋
+    const rect = trigger?.getBoundingClientRect?.();
+    const width = menu.offsetWidth || 168;
+    const left = rect && rect.width
+        ? Math.min(window.innerWidth - width - 10, Math.max(10, rect.left + rect.width / 2 - width / 2))
+        : 12;
+    menu.style.setProperty('--wb-menu-left', `${Math.round(left)}px`);
 }
 
 function buildInputbar() {
@@ -3912,12 +3999,12 @@ function buildInputbar() {
         // 菜单条目本身还是原生那套（点击处理照旧）
         if (act === 'share') {
             event.stopPropagation();
-            toggleIdleMenu('options');
+            toggleIdleMenu('options', event.target.closest('[data-wb-ib]'));
             return;
         }
         if (act === 'comment') {
             event.stopPropagation();
-            toggleIdleMenu('extensionsMenu');
+            toggleIdleMenu('extensionsMenu', event.target.closest('[data-wb-ib]'));
             return;
         }
         closeIdleMenus();
@@ -5181,7 +5268,7 @@ function closeMessageMenus() {
 }
 
 /** 转发：把原生那些消息按钮做成一列带图标+文字的浮层，样式照 srBook */
-function openMessageMenu(mes) {
+function openMessageMenu(mes, trigger = null) {
     const existed = mes.querySelector('.wb-msg-menu');
     document.querySelectorAll('#chat .wb-msg-menu').forEach(node => {
         if (node !== existed) node.remove();
@@ -5246,7 +5333,10 @@ function openMessageMenu(mes) {
     const anchor = mes.querySelector('.wb-card-foot')?.getBoundingClientRect() || mes.getBoundingClientRect();
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
-    const left = Math.min(window.innerWidth - width - 10, Math.max(10, anchor.right - width));
+    // 横向对齐被点的「转发」按钮，而不是贴着卡片右边缘
+    const triggerRect = trigger?.getBoundingClientRect?.();
+    const center = triggerRect && triggerRect.width ? triggerRect.left + triggerRect.width / 2 : anchor.right;
+    const left = Math.min(window.innerWidth - width - 10, Math.max(10, center - width / 2));
     const bottomLimit = window.innerHeight - 64;
     let top = anchor.top - height - 10;
     if (top < 60) top = Math.min(bottomLimit - height, anchor.top + 20);
@@ -5421,7 +5511,7 @@ function bindChatActions() {
         if (!mes || !Number.isFinite(mesid)) return;
 
         if (act === 'repost') {
-            openMessageMenu(mes);
+            openMessageMenu(mes, event.target.closest('[data-wbact="repost"]'));
         } else if (act === 'comment') {
             openVersions(mesid);
         } else if (act === 'like') {
@@ -5536,13 +5626,9 @@ function mount() {
             return;
         }
 
-        const fav = event.target.closest('[data-fav]');
-        if (fav) {
-            const item = state.chats.find(chat => chat.key === fav.dataset.fav);
-            if (item) {
-                toggleFav(item);
-                renderFeed();
-            }
+        const groupFollow = event.target.closest('[data-fav-group]');
+        if (groupFollow) {
+            toggleGroupFollow(groupFollow.dataset.favGroup);
             return;
         }
 
@@ -6134,7 +6220,7 @@ function wireEvents() {
         if (!hit) return;
         event.preventDefault();
         event.stopPropagation();
-        toggleIdleMenu(hit.id === 'options_button' ? 'options' : 'extensionsMenu');
+        toggleIdleMenu(hit.id === 'options_button' ? 'options' : 'extensionsMenu', hit);
     }, true);
 
     // 评论区输入框：随内容自适应 1~10 行

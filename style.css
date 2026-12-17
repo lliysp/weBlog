@@ -1826,13 +1826,14 @@
     }
 
     body.wb #wb-sheet .wb-sheet-input {
-        margin: 0 12px 6px;
-        height: 40px;
+        flex: 0 0 auto;
+        margin: 2px 12px 8px;
+        height: 48px;
         border: 0;
-        border-radius: 10px;
+        border-radius: 12px;
         background: #f4f4f4;
-        padding: 0 14px;
-        font-size: 15px;
+        padding: 0 16px;
+        font-size: 16px;
     }
 
     body.wb #wb-sheet .wb-sheet-empty {
@@ -2289,6 +2290,10 @@
     body.wb #wb-decor .wb-decor-actions button[data-decor="save"] {
         color: #ff8200;
         font-weight: 600;
+    }
+
+    body.wb #wb-decor .wb-decor-actions button[disabled] {
+        opacity: .35;
     }
 
     /* ---------- 底部输入：照 srBook 原样改造原生输入区 ---------- */
@@ -2886,6 +2891,10 @@
     body.wb #left-nav-panel #completion_prompt_manager_list {
         padding: 8px 8px !important;
         margin: 4px 0 !important;
+        /* 这个 ul 带 .text_pole，会被下面输入框那条 #e9e9e9 背景规则压暗；
+           条目区单独提回近白 */
+        background: #f7f7f7 !important;
+        color: #1f1f1f !important;
     }
 
     /* 「预设条目」这块的底色原来跟着 --black30a（≈#f5f5f5），压得有点重；
@@ -2964,8 +2973,14 @@
     }
 
     body.wb #left-nav-panel .prompt-manager-toggle-action.fa-toggle-off {
-        color: #c9c9c9 !important;
-        opacity: .8 !important;
+        color: #a8a8a8 !important;
+        opacity: .9 !important;
+    }
+
+    /* 未启用的条目：原生用 --white30a（白底上几乎是白字），这里换成看得清的灰 */
+    body.wb #left-nav-panel #completion_prompt_manager_list .completion_prompt_manager_prompt_disabled .completion_prompt_manager_prompt_name,
+    body.wb #left-nav-panel #completion_prompt_manager_list .completion_prompt_manager_prompt_disabled .completion_prompt_manager_prompt_name .prompt-manager-inspect-action {
+        color: #8a8a8a !important;
     }
 
     /* 描边全部去掉（分组用色块，不画线） */
@@ -4578,6 +4593,20 @@
     }
 
     /* 世界书弹层：主要（单选）/ 附加（多选） */
+    /* 面板定高且自身不滚动，两个列表各自内部滚动；按钮固定在最底部。
+       之前面板 overflow:auto，勾选时隐藏 input 被聚焦会把面板整个滚走，按钮跟着跑。 */
+    body.wb #wb-sheet .wb-sheet-panel.wb-world-panel {
+        height: 70vh;
+        max-height: 70vh;
+        overflow: hidden;
+    }
+
+    body.wb #wb-sheet .wb-world-panel > .wb-sheet-title,
+    body.wb #wb-sheet .wb-world-panel > .wb-world-field,
+    body.wb #wb-sheet .wb-world-panel > .wb-sheet-row {
+        flex: 0 0 auto;
+    }
+
     body.wb #wb-sheet .wb-world-field {
         padding: 10px 16px 4px;
         font-size: 13px;
@@ -4585,12 +4614,15 @@
     }
 
     body.wb #wb-sheet .wb-world-list {
-        max-height: 24vh;
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: none;
         overflow: auto;
         padding: 0 8px 8px;
     }
 
     body.wb #wb-sheet .wb-world-choice {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -4606,6 +4638,10 @@
 
     body.wb #wb-sheet .wb-world-choice input {
         position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
         opacity: 0;
         pointer-events: none;
     }
@@ -6094,7 +6130,7 @@
         /* 注意 html 上有 transform，fixed 会相对 html 的 0 高盒子定位 → 菜单跑到屏幕上方；
            body 是 fixed + 视口高，改 absolute 就是相对 body 定 */
         position: absolute !important;
-        left: 12px !important;
+        left: var(--wb-menu-left, 12px) !important;
         right: auto !important;
         bottom: calc(var(--wb-menu-bottom, 64px) + env(safe-area-inset-bottom, 0px)) !important;
         top: auto !important;
@@ -6202,4 +6238,111 @@ body.wb #wb-app .wb-p-selectbar .wb-p-select-move {
 
 body.wb #wb-app .wb-p-selectbar .wb-p-select-move:disabled {
     opacity: .45;
+}
+
+/* ---------- 进入聊天的即时反馈页（ST 载入长对话需要时间） ---------- */
+body.wb #wb-chat-opening {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: var(--wb-vh, 100vh);
+    z-index: 2147483400;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 24px;
+    box-sizing: border-box;
+    background: #f5f6f7;
+    color: #1f1f1f;
+    text-align: center;
+}
+
+body.wb #wb-chat-opening .wb-co-dots {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+body.wb #wb-chat-opening .wb-co-dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ff8200;
+    animation: wb-co-bounce 1s infinite ease-in-out;
+}
+
+body.wb #wb-chat-opening .wb-co-dots i:nth-child(2) {
+    animation-delay: .15s;
+}
+
+body.wb #wb-chat-opening .wb-co-dots i:nth-child(3) {
+    animation-delay: .3s;
+}
+
+body.wb #wb-chat-opening .wb-co-title {
+    font-size: 15px;
+    color: #666;
+}
+
+body.wb #wb-chat-opening .wb-co-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 18px;
+    font-weight: 600;
+    color: #1f1f1f;
+}
+
+body.wb #wb-chat-opening .wb-co-sub {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: #9a9a9a;
+}
+
+@keyframes wb-co-bounce {
+    0%, 80%, 100% {
+        transform: translateY(0);
+        opacity: .35;
+    }
+    40% {
+        transform: translateY(-4px);
+        opacity: 1;
+    }
+}
+
+/* ---------- 手指按下的即时反馈 ---------- */
+body.wb #wb-app,
+body.wb #chat {
+    touch-action: manipulation;
+}
+
+body.wb #wb-app .wb-card:active {
+    opacity: .86;
+}
+
+body.wb #wb-app .wb-card:active,
+body.wb #wb-app .wb-menu-cell:active,
+body.wb #wb-app .wb-p-row:active,
+body.wb #wb-app .wb-visit-row:active,
+body.wb #wb-app .wb-row:active,
+body.wb #wb-app .wb-tab:active,
+body.wb #wb-app .wb-top-tab:active,
+body.wb #wb-app .wb-top-plus:active,
+body.wb #wb-app .wb-strip-item:active,
+body.wb #wb-app .wb-p-follow:active,
+body.wb #wb-app .wb-visit-follow:active,
+body.wb #wb-app .wb-follow:active {
+    background-color: rgba(0, 0, 0, .04);
+}
+
+body.wb #wb-sheet .wb-sheet-row:active,
+body.wb #wb-decor .wb-sheet-row:active {
+    background-color: #f7f7f7;
 }
