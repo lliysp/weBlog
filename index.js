@@ -2803,8 +2803,11 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     if (opened) {
         mo = new MutationObserver(() => { if (!openDrawerContent()) finish(); });
         mo.observe(opened, { attributes: true, attributeFilter: ['class'] });
+        // 万一 ST 是直接把节点换掉/删掉而不是摘 class，也立刻收尾
+        if (opened.parentElement) mo.observe(opened.parentElement, { childList: true });
     }
-    timer = setInterval(() => { if (!openDrawerContent()) finish(); }, 120);
+    // MutationObserver 已经盯着抽屉；只有拿不到 openDrawer 节点时才用轮询兜底
+    if (!mo) timer = setInterval(() => { if (!openDrawerContent()) finish(); }, 120);
     safetyTimer = setTimeout(finish, 60000);
     return { reveal };
 }
@@ -3729,13 +3732,32 @@ function chatOpenReady(opening) {
 
 function waitForChatOpen(opening, timeout = 8000) {
     return new Promise(resolve => {
-        const started = performance.now();
-        const tick = () => {
-            if (chatOpenReady(opening)) { resolve(true); return; }
-            if (performance.now() - started >= timeout) { resolve(false); return; }
-            setTimeout(tick, 25);
+        if (chatOpenReady(opening)) { resolve(true); return; }
+        const chat = document.querySelector('#chat');
+        if (!chat || typeof MutationObserver !== 'function') {
+            // 极老环境没有 MutationObserver 才退回 25ms 轮询
+            const started = performance.now();
+            const tick = () => {
+                if (chatOpenReady(opening)) { resolve(true); return; }
+                if (performance.now() - started >= timeout) { resolve(false); return; }
+                setTimeout(tick, 25);
+            };
+            tick();
+            return;
+        }
+        let done = false;
+        const finish = ok => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            observer.disconnect();
+            resolve(ok);
         };
-        tick();
+        const observer = new MutationObserver(() => {
+            if (chatOpenReady(opening)) finish(true);
+        });
+        observer.observe(chat, { childList: true });
+        const timer = setTimeout(() => finish(chatOpenReady(opening)), timeout);
     });
 }
 
