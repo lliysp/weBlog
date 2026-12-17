@@ -4040,6 +4040,15 @@ function syncInputbar(messageCount = null) {
 }
 
 /** 展开态输入框高度：1 行起，最多 10 行，再多内部滚动 */
+let composerFitRaf = 0;
+function scheduleComposerFit() {
+    if (composerFitRaf) return;
+    composerFitRaf = requestAnimationFrame(() => {
+        composerFitRaf = 0;
+        fitComposer();
+    });
+}
+
 function fitComposer() {
     const ta = document.getElementById('send_textarea');
     if (!ta || !document.body.classList.contains('wb-composer-open')) return;
@@ -5666,7 +5675,7 @@ function bindChatActions() {
         });
         document.addEventListener('scroll', () => {
             if (messageMenuOpen) closeMessageMenus();
-        }, true);
+        }, { capture: true, passive: true });
     }
 }
 
@@ -5988,7 +5997,7 @@ function mount() {
         if (page.scrollTop + page.clientHeight < page.scrollHeight - 220) return;
         if (state.view === 'people') listAppend('people');
         else if (state.view === 'chars') listAppend('chars');
-    }, true);
+    }, { capture: true, passive: true });
     setView('feed');
     updateMode();
 }
@@ -6085,8 +6094,11 @@ function createFoldHead(key) {
     return wrap;
 }
 
+let sliderLocked = false;
+
 function syncSliderLock() {
     const locked = Boolean(foldState().sliderLock);
+    sliderLocked = locked;
     document.body.classList.toggle('wb-slider-lock', locked);
     for (const badge of document.querySelectorAll('#left-nav-panel .wb-fold-state')) {
         const mine = badge.closest('.wb-fold')?.dataset.fold === 'params';
@@ -6110,20 +6122,21 @@ function toggleSliderLock() {
 
 /** 锁定后拦掉滚轮 / 触摸 / 笔，鼠标仍然能拖（ST-Folio 的原做法） */
 function installSliderGuards() {
-    if (globalThis.__wbSliderGuards) return;
-    globalThis.__wbSliderGuards = true;
+    const panel = document.getElementById('left-nav-panel');
+    if (!panel || panel.dataset.wbSliderGuards) return;
+    panel.dataset.wbSliderGuards = '1';
     const block = event => {
-        if (!foldState().sliderLock) return;
+        if (!sliderLocked) return;
         if (event.type === 'pointerdown' && event.pointerType === 'mouse') return;
         const target = event.target;
         if (!(target instanceof Element)) return;
         const slider = target.closest('input[type="range"]');
-        if (!slider || !slider.closest('#left-nav-panel')) return;
+        if (!slider) return;
         if (event.cancelable) event.preventDefault();
         event.stopPropagation();
     };
     for (const type of ['wheel', 'touchstart', 'touchmove', 'pointerdown']) {
-        document.addEventListener(type, block, { capture: true, passive: false });
+        panel.addEventListener(type, block, { capture: true, passive: false });
     }
 }
 
@@ -6261,7 +6274,6 @@ function buildAiFolds() {
 
 /** 启动：装监听 + 因为面板 DOM 可能晚到，重试几次 */
 function bootAiFolds() {
-    installSliderGuards();
     let attempts = 0;
     const tick = () => {
         attempts += 1;
@@ -6270,6 +6282,7 @@ function bootAiFolds() {
         } catch (error) {
             console.warn('[WB] 预设面板初始化失败', error);
         }
+        installSliderGuards();
         if (attempts >= 20) return;
         if (!document.getElementById('respective-presets-block')) setTimeout(tick, 500);
     };
@@ -6341,7 +6354,7 @@ function wireEvents() {
 
     // 评论区输入框：随内容自适应 1~10 行
     document.addEventListener('input', event => {
-        if (event.target instanceof HTMLTextAreaElement && event.target.id === 'send_textarea') fitComposer();
+        if (event.target instanceof HTMLTextAreaElement && event.target.id === 'send_textarea') scheduleComposerFit();
     }, true);
 
     // 评论区：点发送 / 按回车发出去（输入框被清空）后自动收起
@@ -6367,13 +6380,13 @@ function wireEvents() {
     document.addEventListener('pointerdown', event => {
         if (!document.body.classList.contains('wb-composer-open')) return;
         if (event.target instanceof Element && event.target.closest('#chat .mes')) closeComposer();
-    }, true);
+    }, { capture: true, passive: true });
     window.matchMedia(MOBILE_MQ).addEventListener('change', () => updateMode());
 
     updateViewportHeight();
-    window.addEventListener('resize', updateViewportHeight);
-    window.visualViewport?.addEventListener('resize', updateViewportHeight);
-    window.visualViewport?.addEventListener('scroll', updateViewportHeight);
+    window.addEventListener('resize', updateViewportHeight, { passive: true });
+    window.visualViewport?.addEventListener('resize', updateViewportHeight, { passive: true });
+    window.visualViewport?.addEventListener('scroll', updateViewportHeight, { passive: true });
 }
 
 /** 白底上太浅的颜色按亮度比例压暗（保留色相），已经够深的原样返回 */
