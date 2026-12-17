@@ -3664,12 +3664,6 @@
         display: none !important;
     }
 
-    body.wb #options .options-content a:active,
-    body.wb #extensionsMenu .extension_container > div:active,
-    body.wb #extensionsMenu > div:not(.extension_container):active {
-        background: #f5f5f5 !important;
-    }
-
     body.wb #options .options-content a > i,
     body.wb #options .options-content a > div:first-child,
     body.wb #extensionsMenu .extensionsMenuExtensionButton {
@@ -3777,10 +3771,6 @@
         touch-action: manipulation;
     }
 
-    body.wb #wb-panelbar .wb-pb-side:active {
-        background: #f2f2f2;
-    }
-
     body.wb #wb-panelbar .wb-page-title {
         flex: 1 1 auto;
         min-width: 0;
@@ -3863,10 +3853,6 @@
         font-weight: 500;
         text-align: left;
         cursor: pointer;
-    }
-
-    body.wb .drawer-content .wb-fold-head:active {
-        background: #efefef;
     }
 
     body.wb .drawer-content .wb-fold-title {
@@ -4262,10 +4248,6 @@
         padding: 10px 14px;
     }
 
-    body.wb #wb-app .wb-visit-row:active {
-        background: #f7f7f7;
-    }
-
     body.wb #wb-app .wb-visit-avatar {
         position: relative;
         flex: 0 0 auto;
@@ -4478,10 +4460,6 @@
         border-top: 0;
     }
 
-    body.wb #wb-app .wb-p-row:active {
-        background: #fafafa;
-    }
-
     /* 当前选中的用户/角色：只微微变色，不重排 */
     body.wb #wb-app .wb-p-row.is-current {
         background: #fff8f0;
@@ -4683,10 +4661,6 @@
         font-size: 14px;
         color: #1f1f1f;
         border-radius: 8px;
-    }
-
-    body.wb #wb-sheet .wb-world-choice:active {
-        background: #fafafa;
     }
 
     body.wb #wb-sheet .wb-world-choice input {
@@ -5139,10 +5113,6 @@
         font-family: inherit;
     }
 
-    body.wb .wb-world-native .wb-world-item:active {
-        background: #ececec;
-    }
-
     body.wb .wb-world-native .wb-world-item-mark {
         flex: 0 0 auto;
         width: 18px;
@@ -5293,10 +5263,6 @@
         font-size: 14px;
         color: #333;
         text-align: left;
-    }
-
-    body.wb #chat .wb-mm-item:active {
-        background: #f5f5f5;
     }
 
     body.wb #chat .wb-mm-item i {
@@ -5749,10 +5715,6 @@
         line-height: 1;
     }
 
-    body.wb #wb-look .wb-look-stepper button:active {
-        background: #f0f0f0;
-    }
-
     body.wb #wb-look .wb-look-size {
         min-width: 26px;
         text-align: center;
@@ -5950,10 +5912,6 @@
         padding: 8px 0;
         font-size: 13px;
         color: #1f1f1f;
-    }
-
-    body.wb #wb-look .wb-look-topbar-btn:active {
-        background: #ededed;
     }
 
     body.wb #wb-look .wb-look-topbar-btn.is-danger {
@@ -6429,57 +6387,77 @@ body.wb #wb-chat-opening .wb-co-sub {
     }
 }
 
-/* ---------- 手指按下的即时反馈 ---------- */
+/* ---------- 触摸响应 ---------- */
 body.wb #wb-app,
 body.wb #chat {
     touch-action: manipulation;
 }
 
-body.wb #wb-app .wb-card:active {
-    opacity: .86;
+/* 按钮的响应区尽量放大（不改视觉大小）：小图标/文字按钮用伪元素向外扩一圈 */
+body.wb-chat #wb-chatbar .wb-back,
+body.wb-chat #wb-chatbar .wb-more,
+body.wb #wb-app .wb-me-bar .wb-back,
+body.wb #wb-app .wb-me-bar .wb-gear,
+body.wb-chat #chat .wb-hot,
+body.wb #chat .wb-reasoning-tools button,
+body.wb #wb-app .wb-act,
+body.wb #chat .wb-act,
+body.wb-chat #wb-inputbar .wb-ib-btn,
+body.wb-chat #send_but,
+body.wb-chat #mes_stop,
+body.wb-chat #options_button,
+body.wb-chat #extensionsMenuButton {
+    position: relative;
 }
 
-body.wb #wb-app .wb-card:active,
-body.wb #wb-app .wb-menu-cell:active,
-body.wb #wb-app .wb-p-row:active,
-body.wb #wb-app .wb-visit-row:active,
-body.wb #wb-app .wb-row:active,
-body.wb #wb-app .wb-tab:active,
-body.wb #wb-app .wb-top-tab:active,
-body.wb #wb-app .wb-top-plus:active,
-body.wb #wb-app .wb-strip-item:active,
-body.wb #wb-app .wb-p-follow:active,
-body.wb #wb-app .wb-visit-follow:active,
-body.wb #wb-app .wb-follow:active {
-    background-color: rgba(0, 0, 0, .04);
+body.wb-chat #wb-chatbar .wb-back::after,
+body.wb-chat #wb-chatbar .wb-more::after,
+body.wb #wb-app .wb-me-bar .wb-back::after,
+body.wb #wb-app .wb-me-bar .wb-gear::after,
+body.wb #chat .wb-reasoning-tools button::after,
+body.wb-chat #wb-inputbar .wb-ib-btn::after,
+body.wb-chat #send_but::after,
+body.wb-chat #mes_stop::after,
+body.wb-chat #options_button::after,
+body.wb-chat #extensionsMenuButton::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
 }
 
-body.wb #wb-sheet .wb-sheet-row:active,
-body.wb #wb-decor .wb-sheet-row:active {
-    background-color: #f7f7f7;
+body.wb #chat .wb-reasoning-tools button::after,
+body.wb-chat #wb-inputbar .wb-ib-btn::after,
+body.wb-chat #send_but::after,
+body.wb-chat #mes_stop::after,
+body.wb-chat #options_button::after,
+body.wb-chat #extensionsMenuButton::after {
+    inset: -4px;
 }
 
-/* 菜单页（我的主页）：主要按钮的按下反馈 */
-body.wb #wb-app .wb-menu-cell:active {
-    opacity: .55;
-    transform: scale(.93);
+body.wb #wb-app .wb-act::after,
+body.wb #chat .wb-act::after {
+    content: "";
+    position: absolute;
+    inset: -7px 0;
 }
 
-body.wb #wb-app .wb-me-bar .wb-back:active,
-body.wb #wb-app .wb-me-bar .wb-gear:active {
-    opacity: .45;
-    transform: scale(.88);
+body.wb-chat #chat .wb-hot::after {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
 }
 
-body.wb #wb-app .wb-me-banner:active {
-    opacity: .72;
+/* 菜单页九宫格 / 关注键本身也放大一点 */
+body.wb #wb-app .wb-menu-cell {
+    padding: 8px 2px;
 }
 
-body.wb #wb-app .wb-me-all:active {
-    opacity: .5;
+body.wb #wb-app .wb-me-all {
+    padding: 8px 6px;
+    margin: -8px -6px;
 }
 
-body.wb #wb-app .wb-visit-follow:active {
-    opacity: .65;
-    transform: scale(.96);
+body.wb #wb-app .wb-visit-follow {
+    min-height: 34px;
+    padding: 8px 16px;
 }
