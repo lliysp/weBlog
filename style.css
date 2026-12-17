@@ -1283,6 +1283,46 @@
         display: none !important;
     }
 
+    /* ST-Archive 的「收录此句」书签按钮：原生 .mes_buttons 已搬进卡片底栏，
+       这里只露出这一颗，原生那排按钮照旧隐藏 */
+    body.wb-chat #chat .mes .wb-card-foot .mes_buttons {
+        display: flex !important;
+        align-items: center;
+        flex: 0 0 auto;
+        margin: 0;
+        padding: 0;
+    }
+
+    body.wb-chat #chat .mes .wb-card-foot .mes_buttons:not(:has(.mes-bookmark-btn)) {
+        display: none !important;
+    }
+
+    /* 不能把这些按钮设成 display:none：转发菜单（openMessageMenu）按 display 判断
+       某个原生动作是否存在，隐藏掉会让「复制 / 编辑」从菜单里消失。用零尺寸 + 透明藏。 */
+    body.wb-chat #chat .mes .wb-card-foot .mes_buttons > *:not(.mes-bookmark-btn) {
+        position: absolute !important;
+        width: 0 !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+
+    body.wb-chat #chat .mes .wb-card-foot .mes_buttons > .mes-bookmark-btn {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        margin: 0 0 0 4px !important;
+        padding: 0;
+        font-size: 14px;
+        line-height: 1;
+        flex: 0 0 auto;
+    }
+
     /* 编辑按钮排只在编辑中显示；原生退出编辑会把内联 display 设成 none，
        这里再兜一层，防止编辑完那一排留在消息顶部 */
     body.wb-chat #chat .mes:not(.wb-editing) .mes_edit_buttons {
