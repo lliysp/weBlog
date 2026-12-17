@@ -4184,7 +4184,7 @@ function openWeBlogMenu() {
 
 const LOOK_FONT_MAX = 3;
 const FONT_SONG = '"Songti SC", "SimSun", "宋体", STSong, serif';
-const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0' };
+const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0', topbg: '' };
 
 function lookStore() {
     const store = wbSettings();
@@ -4200,6 +4200,7 @@ function lookStore() {
     if (!Array.isArray(look.fonts)) look.fonts = [];
     if (typeof look.fontId !== 'string') look.fontId = '';
     if (typeof look.globalFont !== 'boolean') look.globalFont = false;
+    if (typeof look.topbg !== 'string') look.topbg = '';
     if (typeof look.topicColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(look.topicColor.trim())) {
         look.topicColor = DEFAULT_LOOK.topicColor;
     } else {
@@ -4738,12 +4739,26 @@ function chatPageStore() {
 
 function applyPageDeco() {
     const page = chatPageStore();
-    if (page) {
-        // 「装饰本页」现在只管顶栏背景和数字；卡片背景跟角色走（见 syncCardBgs）
-        document.body.style.setProperty('--wb-chat-bg', 'none');
-        document.body.style.setProperty('--wb-bar-bg', page.topbg ? `url("${page.topbg}")` : 'none');
-    }
+    // 顶栏背景：本页单独设的优先，否则用外观里的全局顶栏，都没有就是 CSS 默认白底
+    const globalTopbg = lookStore().topbg || '';
+    const topbg = (page && page.topbg) || globalTopbg;
+    document.body.style.setProperty('--wb-chat-bg', 'none');
+    document.body.style.setProperty('--wb-bar-bg', topbg ? `url("${topbg}")` : 'none');
     syncChatbar();
+}
+
+/** 全局顶栏背景存 extension_settings.wb.look.topbg；用确认式保存，失败回滚 */
+async function setGlobalTopbg(url) {
+    const look = lookStore();
+    const prev = look.topbg || '';
+    look.topbg = String(url || '');
+    applyPageDeco();
+    const saved = await saveSettingsConfirmed();
+    if (!saved) {
+        look.topbg = prev;
+        applyPageDeco();
+    }
+    return saved;
 }
 
 function openPageDecor() {
@@ -4755,24 +4770,29 @@ function openPageDecor() {
     document.getElementById('wb-decor')?.remove();
     const box = document.createElement('div');
     box.id = 'wb-decor';
-    const slot = (key, label) => {
-        const src = page[key];
+    const globalTopbg = lookStore().topbg || '';
+    const slot = (key, label, src, kind = 'page') => {
+        const imgAttr = kind === 'global' ? 'data-global-img' : 'data-page-img';
+        const delAttr = kind === 'global' ? 'data-global-del' : 'data-page-del';
         return `<div class="wb-decor-slot">
-            <button class="wb-decor-add" data-page-img="${key}">${src ? `<img src="${esc(src)}" alt="">` : '＋'}</button>
+            <button class="wb-decor-add" ${imgAttr}="${key}">${src ? `<img src="${esc(src)}" alt="">` : '＋'}</button>
             <span class="wb-decor-slot-label">${label}</span>
-            ${src ? `<button class="wb-decor-del" data-page-del="${key}">删除</button>` : ''}
+            ${src ? `<button class="wb-decor-del" ${delAttr}="${key}">删除</button>` : ''}
         </div>`;
     };
     box.innerHTML = `
         <div class="wb-sheet-mask" data-pd="cancel"></div>
         <div class="wb-sheet-panel">
             <div class="wb-sheet-title">装饰本页</div>
-            <div class="wb-decor-slots">${slot('topbg', '顶栏背景')}</div>
+            <div class="wb-decor-sub">本页顶栏背景</div>
+            <div class="wb-decor-slots">${slot('topbg', '顶栏背景', page.topbg)}</div>
+            <div class="wb-decor-sub">全局顶栏背景</div>
+            <div class="wb-decor-slots">${slot('topbg', '全局顶栏背景', globalTopbg, 'global')}</div>
             <div class="wb-decor-nums">
                 <label>阅读量<input data-page-num="reads" type="number" min="0" inputmode="numeric" value="${page.reads}"></label>
                 <label>讨论量<input data-page-num="discusses" type="number" min="0" inputmode="numeric" value="${page.discusses}"></label>
             </div>
-            <div class="wb-decor-hint">卡片背景已改成跟角色走（角色装饰 → 卡片背景）；讨论量留 0 = 用当前消息数</div>
+            <div class="wb-decor-hint">本页设置会覆盖全局；本页没设就用全局顶栏。卡片背景已改成跟角色走（角色装饰 → 卡片背景）；讨论量留 0 = 用当前消息数</div>
             <div class="wb-decor-actions">
                 <button class="wb-sheet-row is-cancel" data-pd="cancel">取消</button>
                 <button class="wb-sheet-row" data-pd="save">保存</button>
@@ -4808,6 +4828,19 @@ function openPageDecor() {
             return;
         }
 
+        const globalDel = event.target.closest('[data-global-del]')?.dataset.globalDel;
+        if (globalDel === 'topbg') {
+            const saved = await setGlobalTopbg('');
+            if (!saved) {
+                toast('保存失败');
+                return;
+            }
+            box.remove();
+            openPageDecor();
+            toast('已保存');
+            return;
+        }
+
         const slotKey = event.target.closest('[data-page-img]')?.dataset.pageImg;
         if (slotKey) {
             const file = await pickImageFile();
@@ -4823,6 +4856,28 @@ function openPageDecor() {
                 }
             } catch (error) {
                 console.warn('[WB] 上传背景失败', error);
+                toast('上传失败');
+            }
+            return;
+        }
+
+        const globalSlotKey = event.target.closest('[data-global-img]')?.dataset.globalImg;
+        if (globalSlotKey) {
+            const file = await pickImageFile();
+            if (!file) return;
+            try {
+                const url = await uploadImage(file);
+                if (!url) return;
+                const saved = await setGlobalTopbg(url);
+                if (!saved) {
+                    toast('保存失败');
+                    return;
+                }
+                box.remove();
+                openPageDecor();
+                toast('已保存');
+            } catch (error) {
+                console.warn('[WB] 上传全局顶栏背景失败', error);
                 toast('上传失败');
             }
         }
