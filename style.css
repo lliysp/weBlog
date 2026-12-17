@@ -369,31 +369,6 @@
         text-overflow: ellipsis;
     }
 
-    /* 日期前面的黄框「热门」：点了展开思考过程（无底色，只有黄边黄字）。
-       它是个 flex 子项，不锁 nowrap 会被压窄成「热/门」竖排 */
-    body.wb #chat .wb-hot {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex: 0 0 auto;
-        height: 16px;
-        margin-right: 6px;
-        padding: 0 4px;
-        border: 1px solid #f0b400;
-        border-radius: 3px;
-        background: transparent;
-        color: #e0a100;
-        font-size: 10px;
-        line-height: 1;
-        white-space: nowrap;
-        vertical-align: 1px;
-        box-sizing: border-box;
-    }
-
-    body.wb #chat .mes.wb-reasoning-open .wb-hot {
-        background: #fff3d6;
-    }
-
     body.wb #wb-app .wb-card-body {
         margin: 8px 0 0;
         font-size: 15px;
@@ -1605,27 +1580,72 @@
 
     body.wb #chat .wb-num { font-size: 13px; }
 
-    /* 思考链：默认收起，点 ⌄ 展开；展开后楼层右侧出现三个按钮 */
+    /* 思考链：直接用酒馆原生 details/summary（展开/复制/编辑/流式刷新全交给 ST），这里只换样式 */
     body.wb-chat #chat .mes {
         position: relative;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_details {
-        display: none !important;
+        margin: 8px 0 0 !important;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_summary {
         margin: 0 !important;
+        list-style: none;
+        align-items: center;
+        gap: 6px;
     }
 
-    body.wb-chat #chat .mes.wb-reasoning-open .mes_reasoning_details {
-        display: block !important;
-    }
-
-    body.wb-chat #chat .mes .mes_reasoning_details summary {
+    body.wb-chat #chat .mes .mes_reasoning_details summary::-webkit-details-marker {
         display: none !important;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_header {
+        margin: 0 !important;
+        padding: 0 16px 0 0 !important;
+        border-radius: 0;
+        background: transparent !important;
+        color: #9a9a9a;
+        font-size: 12px;
+        align-items: center;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_header_title {
+        font-size: 12px;
+        color: #9a9a9a;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_details .mes_reasoning_arrow {
+        right: 0;
+        width: 12px;
+        height: 12px;
+        font-size: 12px;
+        color: #b0b0b0;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_actions {
+        margin: 0 0 0 auto !important;
+        gap: 4px;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_actions .mes_button {
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: #b0b0b0;
+        font-size: 12px;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_actions .mes_button:active {
+        background: #f2f2f2;
     }
 
     body.wb-chat #chat .mes .mes_reasoning {
         /* 无底色；左边一条淡灰线 */
-        margin: 8px 0 0;
+        margin: 6px 0 0;
         padding: 2px 0 2px 12px;
         border: 0;
         border-left: 2px solid #ececec;
@@ -1647,40 +1667,6 @@
 
     body.wb #chat .wb-caret {
         cursor: pointer;
-    }
-
-    body.wb #chat .wb-reasoning-tools {
-        display: none;
-        align-items: center;
-        gap: 10px;
-        margin-left: auto;
-        flex-wrap: nowrap;
-    }
-
-    body.wb-chat #chat .mes.wb-reasoning-open .wb-reasoning-tools {
-        display: flex;
-    }
-
-    body.wb #chat .wb-reasoning-tools button {
-        width: 22px;
-        height: 22px;
-        padding: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border: 0;
-        background: transparent;
-        color: #9a9a9a;
-    }
-
-    body.wb #chat .wb-reasoning-tools svg {
-        width: 14px;
-        height: 14px;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.7;
-        stroke-linecap: round;
-        stroke-linejoin: round;
     }
 
     /* ---------- 聊天页：底部输入 ---------- */

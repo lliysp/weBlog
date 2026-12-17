@@ -3483,8 +3483,7 @@ function openSearch() {
 function refreshMessage(mesid) {
     const mes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
     if (!mes) return;
-    mes.querySelectorAll('.wb-msg-head, .wb-msg-media, .wb-card-foot, .wb-reasoning-tools, .wb-verline').forEach(node => node.remove());
-    mes.classList.remove('wb-reasoning-open', 'has-reasoning');
+    mes.querySelectorAll('.wb-msg-head, .wb-msg-media, .wb-card-foot, .wb-verline').forEach(node => node.remove());
     delete mes.dataset.wb;
     decorateMessages();
 }
@@ -5024,7 +5023,7 @@ function decorateMessages() {
                     ${vipBadge(msgDeco.level, msgDeco.vipStyle)}
                     <span class="wb-caret" data-card-decor="${mesid}" title="装饰卡片">${ICON.chevron}</span>
                 </div>
-                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}<span class="wb-card-meta">${time} #${mesid}</span></div>
+                <div class="wb-meta-row"><span class="wb-card-meta">${time} #${mesid}</span></div>
             </div>`;
         block.insertBefore(head, block.firstChild);
 
@@ -5042,8 +5041,6 @@ function decorateMessages() {
         gridHost.className = 'wb-msg-media';
         gridHost.innerHTML = gridMarkup(deco.images);
         block.appendChild(gridHost);
-
-        mountReasoning(mes);
 
         const like = tokenLikeOf(mes, c.chat?.[Number(mesid)], tokenEnabled);
         const foot = document.createElement('div');
@@ -5136,61 +5133,6 @@ function syncFootCounts() {
         foot.dataset.wbFoot = signature;
         foot.innerHTML = chatFootHtml(re, total, like);
     }
-}
-
-/** 思考链：默认收起，点日期前「热门」展开；展开时楼层右侧出现三个按钮 */
-function mountReasoning(mes) {
-    const details = mes.querySelector('.mes_reasoning_details');
-    if (details) ensureReasoningObserver(mes, details);
-    const text = details?.querySelector('.mes_reasoning')?.textContent?.trim() || '';
-    if (!details || !text) {
-        mes.classList.remove('has-reasoning', 'wb-reasoning-open');
-        mes.querySelector('.wb-reasoning-tools')?.remove();
-        return;
-    }
-    // 已经挂好就不用重做：流式输出时这里会被反复调用
-    if (mes.classList.contains('has-reasoning') && mes.querySelector('.wb-reasoning-tools')) return;
-    mes.classList.add('has-reasoning');
-
-    if (!mes.querySelector('.wb-reasoning-tools')) {
-        const tools = document.createElement('div');
-        tools.className = 'wb-reasoning-tools';
-        tools.innerHTML = `<button data-wb-r="close" title="收起">${ICON.up}</button>
-            <button data-wb-r="copy" title="复制">${ICON.copy}</button>
-            <button data-wb-r="edit" title="编辑">${ICON.pen}</button>`;
-        // 放在日期那一行的右端，和日期对齐
-        const metaRow = mes.querySelector('.wb-meta-row');
-        (metaRow || mes.querySelector('.wb-card-main') || details.parentNode).appendChild(tools);
-        tools.addEventListener('click', event => {
-            const action = event.target.closest('[data-wb-r]')?.dataset.wbR;
-            if (!action) return;
-            event.stopPropagation();
-            if (action === 'close') {
-                mes.classList.remove('wb-reasoning-open');
-                details.open = false;
-            } else if (action === 'copy') {
-                const current = details.querySelector('.mes_reasoning')?.textContent?.trim() || '';
-                if (current) void navigator.clipboard?.writeText(current);
-            } else if (action === 'edit') {
-                editMessage(mes);
-            }
-        });
-    }
-}
-
-/** 只盯这一层的思考区（不是整个 #chat）：思考内容晚到时立刻补挂，流式正文不会触发它 */
-function ensureReasoningObserver(mes, details) {
-    if (details.dataset.wbObserved || typeof MutationObserver !== 'function') return;
-    details.dataset.wbObserved = '1';
-    let pendingRaf = 0;
-    const observer = new MutationObserver(() => {
-        if (pendingRaf) return;
-        pendingRaf = requestAnimationFrame(() => {
-            pendingRaf = 0;
-            if (details.isConnected && mes.isConnected) mountReasoning(mes);
-        });
-    });
-    observer.observe(details, { childList: true, subtree: true, characterData: true });
 }
 
 /** 进入原生编辑：点那颗铅笔，ST 会把正文换成编辑框并露出图标按钮
@@ -5556,18 +5498,6 @@ function bindChatActions() {
         // 九宫格图片：点开大图预览
         const gridImg = event.target.closest('.wb-grid img');
         if (gridImg && openViewerFromImg(gridImg)) return;
-        // 日期前的「热门」= 展开/收起思考过程；没有思考过程时也保留按钮（和 srBook 的作者标签一致）
-        const reasoningToggle = event.target.closest('[data-reasoning-toggle]');
-        if (reasoningToggle) {
-            event.stopPropagation();
-            const rMes = reasoningToggle.closest('.mes');
-            if (!rMes) return;
-            const rDetails = rMes.querySelector('.mes_reasoning_details');
-            const open = !rMes.classList.contains('wb-reasoning-open');
-            rMes.classList.toggle('wb-reasoning-open', open);
-            if (rDetails) rDetails.open = open;
-            return;
-        }
         // 编辑完成/取消：把「编辑中」标记去掉，底部那行回来
         const editingMes = event.target.closest('.mes')?.classList.contains('wb-editing') ? event.target.closest('.mes') : null;
         if (editingMes && event.target.closest('.mes_edit_done, .mes_edit_cancel')) {
