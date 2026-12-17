@@ -6325,7 +6325,21 @@ function wireEvents() {
             // 我们自己补的「已经到底了」也会触发 childList，忽略它，避免多跑一轮 updateChat
             const relevant = records.some(record => [...record.addedNodes, ...record.removedNodes]
                 .some(node => !(node instanceof Element && node.classList.contains('wb-p-end'))));
-            if (relevant) updateMode();
+            if (!relevant) return;
+            // 新楼层要在同一帧里先挂上 weBlog 的头/脚，否则 ST 插入原生卡片后先画一帧，
+            // 下一轮 updateChat 再补我们的头/脚，用户会看到卡片“跳一下”。
+            const addedMes = records.some(record => [...record.addedNodes]
+                .some(node => node instanceof Element
+                    && (node.matches('.mes') || Boolean(node.querySelector('.mes')))));
+            const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+            if (addedMes && document.body.classList.contains('wb-chat')) {
+                try { decorateMessages(); } catch { /* 忽略 */ }
+            }
+            // ST 会把新楼层插在「已经到底了」后面；这里立刻把尾巴挪回最后，
+            // 否则用户会看到这行字先跑到新卡片上面，下一轮 updateChat 再沉下去。
+            ensureChatEnd();
+            if (addedMes && atBottom) chat.scrollTop = chat.scrollHeight;
+            updateMode();
         }).observe(chat, { childList: true });
     }
 
