@@ -5842,32 +5842,16 @@
         background: #ccc;
     }
 
-    body.wb #wb-look .wb-look-topic-color {
+    body.wb #wb-look .wb-look-topic-swatch {
         flex: 0 0 auto;
         width: 32px;
         height: 28px;
         padding: 0;
-        border: 0;
+        border: 1px solid #eee;
         border-radius: 8px;
         background: #fff;
-        overflow: hidden;
-        -webkit-appearance: none;
-        appearance: none;
+        box-sizing: border-box;
         cursor: pointer;
-    }
-
-    body.wb #wb-look .wb-look-topic-color::-webkit-color-swatch-wrapper {
-        padding: 0;
-    }
-
-    body.wb #wb-look .wb-look-topic-color::-webkit-color-swatch {
-        border: 0;
-        border-radius: 8px;
-    }
-
-    body.wb #wb-look .wb-look-topic-color::-moz-color-swatch {
-        border: 0;
-        border-radius: 8px;
     }
 
     body.wb #wb-look .wb-look-topic-reset {
@@ -6483,4 +6467,149 @@ body.wb #wb-app .wb-menu-cell {
 body.wb #wb-app .wb-me-all {
     padding: 8px 6px;
     margin: -8px -6px;
+}
+
+/* ---------- 自绘取色器（从 ST-Archive 移植） ---------- */
+body.wb .wb-cp-dialog {
+    position: fixed;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    border: 0;
+    padding: 0;
+    margin: auto;
+    max-width: none;
+    max-height: none;
+    background: transparent;
+    overflow: visible;
+}
+
+body.wb .wb-cp-dialog::backdrop {
+    background: rgba(24, 18, 16, .55);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+
+body.wb .wb-cp-card {
+    width: min(92vw, 300px);
+    padding: 14px;
+    border-radius: 16px;
+    box-sizing: border-box;
+    background: #fff;
+    border: 1px solid #f0f0f0;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .28);
+    color: #333;
+    font-family: inherit;
+}
+
+body.wb .wb-cp-title {
+    margin-bottom: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #333;
+    text-align: center;
+}
+
+body.wb .wb-cp-sv {
+    position: relative;
+    width: 100%;
+    height: 140px;
+    border-radius: 10px;
+    cursor: crosshair;
+    touch-action: none;
+    background: linear-gradient(to top, #000, rgba(0, 0, 0, 0)),
+        linear-gradient(to right, #fff, #f00);
+}
+
+body.wb .wb-cp-sv-dot,
+body.wb .wb-cp-hue-dot {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .35);
+    pointer-events: none;
+}
+
+body.wb .wb-cp-hue {
+    position: relative;
+    height: 16px;
+    margin-top: 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: none;
+    background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+
+body.wb .wb-cp-hue-dot {
+    top: 50%;
+}
+
+body.wb .wb-cp-io {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+body.wb .wb-cp-preview {
+    width: 34px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 0, 0, .18);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
+}
+
+body.wb .wb-cp-hex {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid #e5e5e5;
+    background: #f7f7f7;
+    color: #333;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 13px;
+    letter-spacing: .6px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+body.wb .wb-cp-hex:focus {
+    border-color: var(--wb-orange, #ff8200);
+}
+
+body.wb .wb-cp-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+body.wb .wb-cp-btn {
+    flex: 1;
+    height: 38px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid #e5e5e5;
+    border-radius: 10px;
+    background: #fff;
+    color: #666;
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: none;
+}
+
+body.wb .wb-cp-btn.is-primary {
+    background: var(--wb-orange, #ff8200);
+    border-color: transparent;
+    color: #fff;
 }

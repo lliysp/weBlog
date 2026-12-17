@@ -5,6 +5,7 @@ import { world_info, charSetAuxWorlds } from '../../../world-info.js';
 import { openGroupById, renameGroupChat } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
 import { saveBase64AsFile } from '../../../utils.js';
+import { openColorPicker } from './color-picker.js';
 
 /**
  * weBlog — 微博风竖屏皮肤
@@ -4582,7 +4583,7 @@ function buildLook() {
                 <div class="wb-look-group">
                     <div class="wb-look-row">
                         <span class="wb-look-label">对话名颜色</span>
-                        <input type="color" class="wb-look-topic-color" data-look="topic-color" aria-label="首页对话名颜色">
+                    <button type="button" class="wb-look-topic-swatch" data-look="topic-color" aria-label="首页对话名颜色"></button>
                         <button type="button" class="wb-look-topic-reset" data-look="topic-reset" aria-label="恢复默认对话名颜色">默认</button>
                     </div>
                     <p class="wb-look-note">首页卡片正文前的 #对话名# 用这个颜色。</p>
@@ -4675,6 +4676,14 @@ function buildLook() {
             setLook({ globalFont: !lookStore().globalFont });
             return;
         }
+        if (action === 'topic-color') {
+            openColorPicker({
+                title: '首页对话名颜色',
+                value: lookStore().topicColor,
+                onConfirm: hex => setLook({ topicColor: hex }),
+            });
+            return;
+        }
         if (action === 'topic-reset') {
             setLook({ topicColor: DEFAULT_LOOK.topicColor });
             return;
@@ -4688,11 +4697,6 @@ function buildLook() {
             return;
         }
         if (action === 'theme-colors') openThemeColors();
-    });
-    box.addEventListener('input', event => {
-        const target = event.target instanceof Element ? event.target : null;
-        const input = target?.closest('[data-look="topic-color"]');
-        if (input && /^#[0-9a-f]{6}$/i.test(input.value)) setLook({ topicColor: input.value });
     });
     box.querySelector('.wb-look-font-file')?.addEventListener('change', async event => {
         const input = event.target;
@@ -4826,10 +4830,8 @@ function renderLook() {
         swatch.style.background = color.trim() || '#333';
     }
 
-    const topicInput = box.querySelector('.wb-look-topic-color');
-    if (topicInput && topicInput.value.toLowerCase() !== look.topicColor.toLowerCase()) {
-        topicInput.value = look.topicColor;
-    }
+    const topicSwatch = box.querySelector('.wb-look-topic-swatch');
+    if (topicSwatch) topicSwatch.style.background = look.topicColor;
     const topicReset = box.querySelector('.wb-look-topic-reset');
     if (topicReset) {
         topicReset.disabled = look.topicColor.toLowerCase() === DEFAULT_LOOK.topicColor.toLowerCase();
