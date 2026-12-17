@@ -3853,6 +3853,7 @@ async function openChat(item) {
 function updateMode() {
     if (openingChat) return;
     const c = ctx();
+    const wasChat = document.body.classList.contains('wb-chat');
     // 关对话的瞬间 welcomePanel 还没画出来、chatId 也可能还没清，所以两条都要看
     const welcome = Boolean(document.querySelector('#chat .welcomePanel'));
     const emptyChat = welcome || (!c.chatId && !document.querySelector('#chat .mes'));
@@ -3880,7 +3881,9 @@ function updateMode() {
         } else if (state.returningChat) {
             if (state.view !== 'menu') setView('menu');
         } else if (state.view !== 'feed') {
-            setView('feed');
+            // 只有「刚刚从聊天页退出来」才强制回首页；用户本来就在菜单/用户/角色页时，
+            // ST 的 CHAT_CHANGED 或 #chat 变动触发的 updateMode 不能把他踢回首页。
+            if (wasChat) setView('feed');
         } else {
             void refresh();
         }
