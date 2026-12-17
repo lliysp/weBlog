@@ -1833,6 +1833,36 @@
         opacity: .35;
     }
 
+    body.wb #wb-sheet .wb-filter-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 8px 14px 14px;
+    }
+
+    body.wb #wb-sheet .wb-filter-pill {
+        min-width: 0;
+        min-height: 40px;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 10px;
+        background: #f5f5f5;
+        color: #333;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1.2;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+    }
+
+    body.wb #wb-sheet .wb-filter-pill.is-on {
+        background: #fff3e6;
+        color: var(--wb-orange);
+    }
+
     body.wb #wb-sheet .wb-sheet-input {
         flex: 0 0 auto;
         margin: 2px 12px 8px;

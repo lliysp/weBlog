@@ -25,6 +25,7 @@ const MOBILE_MQ = '(max-width: 768px)';
 const FEED_MAX_DEFAULT = 20;
 const FEED_MAX_MIN = 5;
 const FEED_MAX_MAX = 100;
+const FEED_CHIP_LIMIT = 6;
 
 const state = {
     chats: [],
@@ -712,6 +713,35 @@ function feedCard(item) {
     </article>`;
 }
 
+function feedAuthors() {
+    const seen = new Set();
+    const authors = [];
+    for (const item of state.chats) {
+        const id = item.avatar || item.group;
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        authors.push({ id, name: item.name });
+    }
+    return authors;
+}
+
+/** 首页名字筛选右端的「展开」：照 srBook 的选人弹层，双列 pill 网格 */
+function openFeedFilter() {
+    const authors = feedAuthors();
+    showSheet(`
+        <div class="wb-sheet-title">选择角色</div>
+        <div class="wb-filter-grid">
+            <button class="wb-filter-pill ${state.filter ? '' : 'is-on'}" data-pick="filter:">全部角色</button>
+            ${authors.map(author => `<button class="wb-filter-pill ${state.filter === author.id ? 'is-on' : ''}" data-pick="filter:${esc(author.id)}">${esc(author.name)}</button>`).join('')}
+        </div>
+    `, pick => {
+        if (!pick.startsWith('filter:')) return;
+        state.filter = pick.slice('filter:'.length) || null;
+        closeSheet();
+        renderFeed();
+    });
+}
+
 // ---------------------------------------------------------------- 页面
 
 function viewFeed() {
@@ -719,14 +749,8 @@ function viewFeed() {
     if (state.tab === 'featured') list = list.filter(item => isFav(item));
     if (state.filter) list = list.filter(item => (item.avatar || item.group) === state.filter);
 
-    const chips = [];
-    const seen = new Set();
-    for (const item of state.chats) {
-        const id = item.avatar || item.group;
-        if (!id || seen.has(id)) continue;
-        seen.add(id);
-        chips.push(`<span class="wb-strip-item ${state.filter === id ? 'is-on' : ''}" data-filter="${esc(id)}">${esc(item.name)}</span>`);
-    }
+    const chips = feedAuthors().slice(0, FEED_CHIP_LIMIT).map(author =>
+        `<span class="wb-strip-item ${state.filter === author.id ? 'is-on' : ''}" data-filter="${esc(author.id)}">${esc(author.name)}</span>`);
 
     const body = state.loading && !state.loaded
         ? '<div class="wb-empty">加载中…</div>'
@@ -753,7 +777,7 @@ function viewFeed() {
             <div class="wb-strip">
                 ${chips.length ? chips.join('') : '<span class="wb-strip-item is-on">全部</span>'}
             </div>
-            <span class="wb-strip-menu" data-filter="">☰</span>
+            <span class="wb-strip-menu" data-feed-filter title="选择角色" aria-label="选择角色"><i class="fa-solid fa-chevron-down"></i></span>
         </div>
         ${body}
         <div class="wb-p-end">已经到底了~</div>
@@ -3841,7 +3865,10 @@ function updateMode() {
     if (emptyChat) leavingChat = false;
     // 原生面板开着的时候绝对不能把我们的界面放出来（会盖住面板 = 一帧列表/原生页）
     const panelOpen = document.body.classList.contains('wb-panel-open');
-    if (root) root.style.display = (showApp && !panelOpen) ? '' : 'none';
+    if (root) {
+        const display = (showApp && !panelOpen) ? '' : 'none';
+        if (root.style.display !== display) root.style.display = display;
+    }
 
     if (emptyChat) {
         document.body.classList.remove('wb-composer-open');
@@ -4541,7 +4568,7 @@ function buildLook() {
                             <button data-look="feed" data-delta="1" aria-label="增加">+</button>
                         </div>
                     </div>
-                    <p class="wb-look-note">首页一次加载多少个最近对话（5–100）。</p>
+                    <p class="wb-look-note">首页一次加载多少个最近对话（5–100），按最近消息时间从新到旧排列。</p>
                 </div>
                 <div class="wb-look-group">
                     <div class="wb-look-row">
@@ -5248,7 +5275,6 @@ function editMessage(mes) {
         if (row.parentElement !== area.parentElement || row.previousElementSibling !== area) {
             area.insertAdjacentElement('afterend', row);
         }
-        row.style.setProperty('display', 'flex', 'important');
     }, 80);
 }
 
@@ -6003,6 +6029,11 @@ function mount() {
             } else {
                 openDrawerFromMenu(drawer.dataset.drawer, drawer.dataset.label);
             }
+            return;
+        }
+
+        if (event.target.closest('[data-feed-filter]')) {
+            openFeedFilter();
             return;
         }
 
