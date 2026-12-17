@@ -4487,6 +4487,18 @@ function buildLook() {
                     </div>
                     <p class="wb-look-note">首页卡片正文前的 #对话名# 用这个颜色。</p>
                 </div>
+                <div class="wb-look-group">
+                    <div class="wb-look-row">
+                        <span class="wb-look-label">聊天顶栏背景</span>
+                        <span class="wb-look-hint">所有聊天通用</span>
+                    </div>
+                    <div class="wb-look-topbar-preview" data-role="look-topbar-preview"></div>
+                    <div class="wb-look-topbar-actions">
+                        <button type="button" class="wb-look-topbar-btn" data-look="topbg-upload">上传</button>
+                        <button type="button" class="wb-look-topbar-btn is-danger" data-look="topbg-del" hidden>删除</button>
+                    </div>
+                    <p class="wb-look-note">每个对话仍可在「装饰本页」单独设置顶栏背景，单独设置会覆盖这里。</p>
+                </div>
             </div>
             <input type="file" class="wb-look-font-file" accept=".ttf,.otf,.woff,.woff2">
         </section>
@@ -4560,6 +4572,14 @@ function buildLook() {
         }
         if (action === 'topic-reset') {
             setLook({ topicColor: DEFAULT_LOOK.topicColor });
+            return;
+        }
+        if (action === 'topbg-upload') {
+            void chooseLookTopbg();
+            return;
+        }
+        if (action === 'topbg-del') {
+            void removeLookTopbg();
             return;
         }
         if (action === 'theme-colors') openThemeColors();
@@ -4707,6 +4727,23 @@ function renderLook() {
     if (topicReset) {
         topicReset.disabled = look.topicColor.toLowerCase() === DEFAULT_LOOK.topicColor.toLowerCase();
     }
+
+    const topbarPreview = box.querySelector('[data-role="look-topbar-preview"]');
+    if (topbarPreview) {
+        if (look.topbg) {
+            if (topbarPreview.dataset.src !== look.topbg) {
+                topbarPreview.dataset.src = look.topbg;
+                topbarPreview.innerHTML = `<img src="${esc(look.topbg)}" alt="">`;
+            }
+        } else {
+            delete topbarPreview.dataset.src;
+            if (topbarPreview.textContent !== '默认白色') topbarPreview.textContent = '默认白色';
+        }
+    }
+    const topbarUpload = box.querySelector('[data-look="topbg-upload"]');
+    if (topbarUpload) topbarUpload.textContent = look.topbg ? '更换' : '上传';
+    const topbarDel = box.querySelector('[data-look="topbg-del"]');
+    if (topbarDel) topbarDel.hidden = !look.topbg;
 }
 
 function openLook() {
@@ -4761,6 +4798,28 @@ async function setGlobalTopbg(url) {
     return saved;
 }
 
+async function chooseLookTopbg() {
+    const file = await pickImageFile();
+    if (!file) return;
+    try {
+        const url = await uploadImage(file);
+        if (!url) return;
+        const saved = await setGlobalTopbg(url);
+        renderLook();
+        toast(saved ? '已保存' : '保存失败');
+    } catch (error) {
+        console.warn('[WB] 上传全局顶栏背景失败', error);
+        toast('上传失败');
+    }
+}
+
+async function removeLookTopbg() {
+    if (!lookStore().topbg) return;
+    const saved = await setGlobalTopbg('');
+    renderLook();
+    toast(saved ? '已保存' : '保存失败');
+}
+
 function openPageDecor() {
     const page = chatPageStore();
     if (!page) {
@@ -4770,29 +4829,23 @@ function openPageDecor() {
     document.getElementById('wb-decor')?.remove();
     const box = document.createElement('div');
     box.id = 'wb-decor';
-    const globalTopbg = lookStore().topbg || '';
-    const slot = (key, label, src, kind = 'page') => {
-        const imgAttr = kind === 'global' ? 'data-global-img' : 'data-page-img';
-        const delAttr = kind === 'global' ? 'data-global-del' : 'data-page-del';
+    const slot = (key, label, src) => {
         return `<div class="wb-decor-slot">
-            <button class="wb-decor-add" ${imgAttr}="${key}">${src ? `<img src="${esc(src)}" alt="">` : '＋'}</button>
+            <button class="wb-decor-add" data-page-img="${key}">${src ? `<img src="${esc(src)}" alt="">` : '＋'}</button>
             <span class="wb-decor-slot-label">${label}</span>
-            ${src ? `<button class="wb-decor-del" ${delAttr}="${key}">删除</button>` : ''}
+            ${src ? `<button class="wb-decor-del" data-page-del="${key}">删除</button>` : ''}
         </div>`;
     };
     box.innerHTML = `
         <div class="wb-sheet-mask" data-pd="cancel"></div>
         <div class="wb-sheet-panel">
             <div class="wb-sheet-title">装饰本页</div>
-            <div class="wb-decor-sub">本页顶栏背景</div>
             <div class="wb-decor-slots">${slot('topbg', '顶栏背景', page.topbg)}</div>
-            <div class="wb-decor-sub">全局顶栏背景</div>
-            <div class="wb-decor-slots">${slot('topbg', '全局顶栏背景', globalTopbg, 'global')}</div>
             <div class="wb-decor-nums">
                 <label>阅读量<input data-page-num="reads" type="number" min="0" inputmode="numeric" value="${page.reads}"></label>
                 <label>讨论量<input data-page-num="discusses" type="number" min="0" inputmode="numeric" value="${page.discusses}"></label>
             </div>
-            <div class="wb-decor-hint">本页设置会覆盖全局；本页没设就用全局顶栏。卡片背景已改成跟角色走（角色装饰 → 卡片背景）；讨论量留 0 = 用当前消息数</div>
+            <div class="wb-decor-hint">顶栏背景只对本对话生效；全局顶栏在菜单页「外观」里设置。卡片背景已改成跟角色走（角色装饰 → 卡片背景）；讨论量留 0 = 用当前消息数</div>
             <div class="wb-decor-actions">
                 <button class="wb-sheet-row is-cancel" data-pd="cancel">取消</button>
                 <button class="wb-sheet-row" data-pd="save">保存</button>
@@ -4828,19 +4881,6 @@ function openPageDecor() {
             return;
         }
 
-        const globalDel = event.target.closest('[data-global-del]')?.dataset.globalDel;
-        if (globalDel === 'topbg') {
-            const saved = await setGlobalTopbg('');
-            if (!saved) {
-                toast('保存失败');
-                return;
-            }
-            box.remove();
-            openPageDecor();
-            toast('已保存');
-            return;
-        }
-
         const slotKey = event.target.closest('[data-page-img]')?.dataset.pageImg;
         if (slotKey) {
             const file = await pickImageFile();
@@ -4861,26 +4901,6 @@ function openPageDecor() {
             return;
         }
 
-        const globalSlotKey = event.target.closest('[data-global-img]')?.dataset.globalImg;
-        if (globalSlotKey) {
-            const file = await pickImageFile();
-            if (!file) return;
-            try {
-                const url = await uploadImage(file);
-                if (!url) return;
-                const saved = await setGlobalTopbg(url);
-                if (!saved) {
-                    toast('保存失败');
-                    return;
-                }
-                box.remove();
-                openPageDecor();
-                toast('已保存');
-            } catch (error) {
-                console.warn('[WB] 上传全局顶栏背景失败', error);
-                toast('上传失败');
-            }
-        }
     });
 }
 
