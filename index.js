@@ -5141,6 +5141,7 @@ function syncFootCounts() {
 /** 思考链：默认收起，点日期前「热门」展开；展开时楼层右侧出现三个按钮 */
 function mountReasoning(mes) {
     const details = mes.querySelector('.mes_reasoning_details');
+    if (details) ensureReasoningObserver(mes, details);
     const text = details?.querySelector('.mes_reasoning')?.textContent?.trim() || '';
     if (!details || !text) {
         mes.classList.remove('has-reasoning', 'wb-reasoning-open');
@@ -5175,6 +5176,21 @@ function mountReasoning(mes) {
             }
         });
     }
+}
+
+/** 只盯这一层的思考区（不是整个 #chat）：思考内容晚到时立刻补挂，流式正文不会触发它 */
+function ensureReasoningObserver(mes, details) {
+    if (details.dataset.wbObserved || typeof MutationObserver !== 'function') return;
+    details.dataset.wbObserved = '1';
+    let pendingRaf = 0;
+    const observer = new MutationObserver(() => {
+        if (pendingRaf) return;
+        pendingRaf = requestAnimationFrame(() => {
+            pendingRaf = 0;
+            if (details.isConnected && mes.isConnected) mountReasoning(mes);
+        });
+    });
+    observer.observe(details, { childList: true, subtree: true, characterData: true });
 }
 
 /** 进入原生编辑：点那颗铅笔，ST 会把正文换成编辑框并露出图标按钮
@@ -5630,41 +5646,6 @@ function bindChatActions() {
     }, { passive: true });
     for (const type of ['pointerup', 'pointercancel', 'pointermove']) {
         chat.addEventListener(type, cancelPress, { passive: true });
-    }
-
-    // 流式生成 / 编辑 / 切版本时，思考过程 DOM 会晚到或变化；观察到后及时补挂工具条
-    if (typeof MutationObserver === 'function') {
-        const pendingMes = new Set();
-        let pendingRaf = 0;
-        const flushReasoning = () => {
-            pendingRaf = 0;
-            for (const mes of pendingMes) {
-                pendingMes.delete(mes);
-                if (mes.isConnected && mes.hasAttribute('data-wb') && !mes.classList.contains('wb-system')) mountReasoning(mes);
-            }
-        };
-        const scheduleReasoning = mes => {
-            if (!mes) return;
-            pendingMes.add(mes);
-            if (!pendingRaf) pendingRaf = requestAnimationFrame(flushReasoning);
-        };
-        const isReasoningEl = node => node instanceof Element && (
-            node.matches('.mes_reasoning_details, .mes_reasoning, .mes_reasoning_header, .mes_reasoning_summary')
-            || Boolean(node.querySelector('.mes_reasoning_details, .mes_reasoning'))
-        );
-        new MutationObserver(records => {
-            for (const record of records) {
-                const target = record.target instanceof Element ? record.target : record.target?.parentElement;
-                if (target?.closest('.mes_reasoning_details, .mes_reasoning, .mes_reasoning_header, .mes_reasoning_summary')) {
-                    scheduleReasoning(target.closest('.mes'));
-                    continue;
-                }
-                for (const node of record.addedNodes) {
-                    if (!(node instanceof Element)) continue;
-                    if (isReasoningEl(node)) scheduleReasoning(node.closest('.mes'));
-                }
-            }
-        }).observe(chat, { childList: true, subtree: true, characterData: true });
     }
 
     // 点别处 / 滚动就收起转发菜单（#chat 被重建时别重复绑 document 监听）
