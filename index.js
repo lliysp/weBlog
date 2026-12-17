@@ -5023,7 +5023,7 @@ function decorateMessages() {
                     ${vipBadge(msgDeco.level, msgDeco.vipStyle)}
                     <span class="wb-caret" data-card-decor="${mesid}" title="装饰卡片">${ICON.chevron}</span>
                 </div>
-                <div class="wb-meta-row"><span class="wb-card-meta">${time} #${mesid}</span></div>
+                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}<span class="wb-card-meta">${time} #${mesid}</span></div>
             </div>`;
         block.insertBefore(head, block.firstChild);
 
@@ -5498,6 +5498,14 @@ function bindChatActions() {
         // 九宫格图片：点开大图预览
         const gridImg = event.target.closest('.wb-grid img');
         if (gridImg && openViewerFromImg(gridImg)) return;
+        // 「热门」：只做酒馆原生 details 的开关；内容/操作按钮/流式刷新仍是 ST 原生的
+        const reasoningToggle = event.target.closest('[data-reasoning-toggle]');
+        if (reasoningToggle) {
+            event.stopPropagation();
+            const rDetails = reasoningToggle.closest('.mes')?.querySelector('.mes_reasoning_details');
+            if (rDetails?.dataset.hasContent === 'true') rDetails.open = !rDetails.open;
+            return;
+        }
         // 编辑完成/取消：把「编辑中」标记去掉，底部那行回来
         const editingMes = event.target.closest('.mes')?.classList.contains('wb-editing') ? event.target.closest('.mes') : null;
         if (editingMes && event.target.closest('.mes_edit_done, .mes_edit_cancel')) {

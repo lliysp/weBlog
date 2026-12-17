@@ -369,6 +369,27 @@
         text-overflow: ellipsis;
     }
 
+    /* 日期前面的黄框「热门」：点了开关酒馆原生 details（无底色，只有黄边黄字）。
+       它是 flex 子项，不锁 nowrap 会被压窄成「热/门」竖排 */
+    body.wb #chat .wb-hot {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        height: 16px;
+        margin-right: 6px;
+        padding: 0 4px;
+        border: 1px solid #f0b400;
+        border-radius: 3px;
+        background: transparent;
+        color: #e0a100;
+        font-size: 10px;
+        line-height: 1;
+        white-space: nowrap;
+        vertical-align: 1px;
+        box-sizing: border-box;
+    }
+
     body.wb #wb-app .wb-card-body {
         margin: 8px 0 0;
         font-size: 15px;
@@ -1587,13 +1608,15 @@
     }
 
     body.wb-chat #chat .mes .mes_reasoning_details {
-        margin: 8px 0 0 !important;
+        margin: 0 !important;
     }
 
+    /* 原生 summary 里只露出操作按钮；展开后在右侧出现，收起时不占高度 */
     body.wb-chat #chat .mes .mes_reasoning_summary {
         margin: 0 !important;
         list-style: none;
         align-items: center;
+        justify-content: flex-end;
         gap: 6px;
     }
 
@@ -1601,46 +1624,22 @@
         display: none !important;
     }
 
-    body.wb-chat #chat .mes .mes_reasoning_header {
-        margin: 0 !important;
-        padding: 0 !important;
-        border-radius: 0;
-        background: transparent !important;
-        color: #9a9a9a;
-        font-size: 0;
-        align-items: center;
-    }
-
-    body.wb-chat #chat .mes .mes_reasoning_header_title {
-        display: inline-flex;
-        align-items: center;
-        font-size: 0;
-        line-height: 1;
-    }
-
-    body.wb-chat #chat .mes .mes_reasoning_header_title::before {
-        content: '热门';
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        height: 16px;
-        padding: 0 4px;
-        border: 1px solid #f0b400;
-        border-radius: 3px;
-        background: transparent;
-        color: #e0a100;
-        font-size: 10px;
-        line-height: 1;
-        white-space: nowrap;
-        box-sizing: border-box;
-    }
-
-    body.wb-chat #chat .mes .mes_reasoning_details[open] .mes_reasoning_header_title::before {
-        background: #fff3d6;
-    }
-
+    body.wb-chat #chat .mes .mes_reasoning_header_block,
     body.wb-chat #chat .mes .mes_reasoning_details .mes_reasoning_arrow {
         display: none !important;
+    }
+
+    /* 热门只在原生认为这层有思考内容时出现；展开时点亮 */
+    body.wb-chat #chat .mes .wb-hot {
+        display: none !important;
+    }
+
+    body.wb-chat #chat .mes:has(.mes_reasoning_details[data-has-content="true"]) .wb-hot {
+        display: inline-flex !important;
+    }
+
+    body.wb-chat #chat .mes:has(.mes_reasoning_details[open]) .wb-hot {
+        background: #fff3d6;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_actions {
