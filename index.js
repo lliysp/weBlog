@@ -22,6 +22,9 @@ import { saveBase64AsFile } from '../../../utils.js';
  */
 
 const MOBILE_MQ = '(max-width: 768px)';
+const FEED_MAX_DEFAULT = 20;
+const FEED_MAX_MIN = 5;
+const FEED_MAX_MAX = 100;
 
 const state = {
     chats: [],
@@ -185,13 +188,21 @@ async function loadChats() {
     const response = await fetch('/api/chats/recent', {
         method: 'POST',
         headers: c.getRequestHeaders(),
-        body: JSON.stringify({ max: 20, pinned: [] }),
+        body: JSON.stringify({ max: feedLimit(), pinned: [] }),
         cache: 'no-cache',
     });
     if (!response.ok) throw new Error(`recent chats ${response.status}`);
     const list = await response.json();
     if (!Array.isArray(list)) return [];
     return list.map(normalize).filter(Boolean).sort((a, b) => b.lastMes - a.lastMes);
+}
+
+/** 首页一次加载多少条最近对话（用户可在菜单页「外观」里改） */
+function feedLimit() {
+    const value = Number(lookStore().feedMax);
+    return Number.isFinite(value)
+        ? Math.max(FEED_MAX_MIN, Math.min(FEED_MAX_MAX, Math.round(value)))
+        : FEED_MAX_DEFAULT;
 }
 
 async function refresh(force = false) {
@@ -4228,7 +4239,7 @@ function openWeBlogMenu() {
 
 const LOOK_FONT_MAX = 3;
 const FONT_SONG = '"Songti SC", "SimSun", "宋体", STSong, serif';
-const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0', topbg: '' };
+const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0', topbg: '', feedMax: FEED_MAX_DEFAULT };
 
 function lookStore() {
     const store = wbSettings();
@@ -4245,6 +4256,10 @@ function lookStore() {
     if (typeof look.fontId !== 'string') look.fontId = '';
     if (typeof look.globalFont !== 'boolean') look.globalFont = false;
     if (typeof look.topbg !== 'string') look.topbg = '';
+    const feedMax = Number(look.feedMax);
+    look.feedMax = Number.isFinite(feedMax)
+        ? Math.max(FEED_MAX_MIN, Math.min(FEED_MAX_MAX, Math.round(feedMax)))
+        : FEED_MAX_DEFAULT;
     if (typeof look.topicColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(look.topicColor.trim())) {
         look.topicColor = DEFAULT_LOOK.topicColor;
     } else {
@@ -4378,6 +4393,9 @@ function setLook(patch) {
     if (typeof patch.globalFont === 'boolean') look.globalFont = patch.globalFont;
     if (typeof patch.topicColor === 'string' && /^#[0-9a-f]{6}$/i.test(patch.topicColor.trim())) {
         look.topicColor = patch.topicColor.trim().toLowerCase();
+    }
+    if (Number.isFinite(Number(patch.feedMax))) {
+        look.feedMax = Math.max(FEED_MAX_MIN, Math.min(FEED_MAX_MAX, Math.round(Number(patch.feedMax))));
     }
     try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
     applyLook();
@@ -4516,6 +4534,17 @@ function buildLook() {
                 </div>
                 <div class="wb-look-group">
                     <div class="wb-look-row">
+                        <span class="wb-look-label">首页对话数</span>
+                        <div class="wb-look-stepper">
+                            <button data-look="feed" data-delta="-1" aria-label="减少">−</button>
+                            <b class="wb-look-feed">20</b>
+                            <button data-look="feed" data-delta="1" aria-label="增加">+</button>
+                        </div>
+                    </div>
+                    <p class="wb-look-note">首页一次加载多少个最近对话（5–100）。</p>
+                </div>
+                <div class="wb-look-group">
+                    <div class="wb-look-row">
                         <span class="wb-look-label">正文颜色</span>
                         <span class="wb-look-color" aria-hidden="true"></span>
                         <span class="wb-look-hint wb-look-color-hint">跟随主题设置</span>
@@ -4595,6 +4624,11 @@ function buildLook() {
         if (action === 'size') {
             const delta = Number(target.closest('[data-delta]')?.dataset.delta) || 0;
             setLook({ size: lookStore().size + delta });
+            return;
+        }
+        if (action === 'feed') {
+            const delta = Number(target.closest('[data-delta]')?.dataset.delta) || 0;
+            setLook({ feedMax: lookStore().feedMax + delta });
             return;
         }
         if (action === 'font') {
@@ -4725,6 +4759,8 @@ function renderLook() {
     const look = lookStore();
     const size = box.querySelector('.wb-look-size');
     if (size && size.textContent !== String(look.size)) size.textContent = String(look.size);
+    const feed = box.querySelector('.wb-look-feed');
+    if (feed && feed.textContent !== String(look.feedMax)) feed.textContent = String(look.feedMax);
     const preview = box.querySelector('.wb-look-preview');
     if (preview) preview.style.fontSize = `${look.size}px`;
 

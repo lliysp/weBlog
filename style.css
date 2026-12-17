@@ -5710,7 +5710,8 @@
         line-height: 1;
     }
 
-    body.wb #wb-look .wb-look-size {
+    body.wb #wb-look .wb-look-size,
+    body.wb #wb-look .wb-look-feed {
         min-width: 26px;
         text-align: center;
         font-size: 14px;
