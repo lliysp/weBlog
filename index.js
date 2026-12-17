@@ -5652,34 +5652,6 @@ function bindChatActions() {
         }
     });
 
-    // 楼层自己的装饰（九宫格 / 三个数字）走长按，头像让给角色装饰
-    let pressTimer = 0;
-    let pressed = null;
-    const cancelPress = () => {
-        clearTimeout(pressTimer);
-        pressed = null;
-    };
-    chat.addEventListener('pointerdown', event => {
-        const mes = event.target.closest('#chat .mes[data-wb]');
-        if (!mes) return;
-        if (event.target.closest('.wb-grid')) return; // 点九宫格是看大图，不要触发长按编辑
-        // 编辑态里长按是在选字（全选购选等）：别再调一次 editMessage，
-        // 否则 ST 会重进编辑、清空 .mes_text，把我们挪进去的按钮排一起删掉
-        if (mes.classList.contains('wb-editing') || event.target.closest('#curEditTextarea, textarea, .mes_edit_buttons, .mes_text_edit')) return;
-        pressed = mes;
-        clearTimeout(pressTimer);
-        pressTimer = setTimeout(() => {
-            const mes = pressed;
-            pressed = null;
-            if (!mes) return;
-            // 长按也是编辑（跟「赞」同一入口）
-            editMessage(mes);
-        }, 550);
-    }, { passive: true });
-    for (const type of ['pointerup', 'pointercancel', 'pointermove']) {
-        chat.addEventListener(type, cancelPress, { passive: true });
-    }
-
     // 点别处 / 滚动就收起转发菜单（#chat 被重建时别重复绑 document 监听）
     if (!chatMenuDocBound) {
         chatMenuDocBound = true;

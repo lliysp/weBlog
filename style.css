@@ -6457,63 +6457,27 @@ body.wb #wb-decor .wb-sheet-row:active {
     background-color: #f7f7f7;
 }
 
-/* 聊天页：自绘列表/底栏/发包按钮的按下反馈（之前只有首页和菜单页有） */
-body.wb-chat #wb-chatbar [data-wb]:active,
-body.wb-chat #wb-chatbar [data-wb-tab]:active {
+/* 菜单页（我的主页）：主要按钮的按下反馈 */
+body.wb #wb-app .wb-menu-cell:active {
     opacity: .55;
+    transform: scale(.93);
 }
 
-body.wb-chat #wb-chatbar .wb-searchpill:active {
-    background-color: rgba(0, 0, 0, .06);
-}
-
-body.wb-chat #wb-inputbar .wb-ib-btn:active {
-    opacity: .55;
+body.wb #wb-app .wb-me-bar .wb-back:active,
+body.wb #wb-app .wb-me-bar .wb-gear:active {
+    opacity: .45;
     transform: scale(.88);
 }
 
-body.wb-chat #wb-inputbar .wb-ib-pill:active {
-    background-color: #e9e9e9;
+body.wb #wb-app .wb-me-banner:active {
+    opacity: .72;
 }
 
-body.wb #wb-app .wb-act:active,
-body.wb-chat #chat .wb-act:active,
-body.wb-chat #chat [data-wbver]:active,
-body.wb-chat #chat .wb-caret:active,
-body.wb-chat #chat [data-char-decor]:active,
-body.wb-chat #chat [data-profile-decor]:active {
-    opacity: .55;
+body.wb #wb-app .wb-me-all:active {
+    opacity: .5;
 }
 
-body.wb-chat #chat .wb-hot:active {
-    background-color: #fff3d6;
-}
-
-body.wb-chat #chat .wb-reasoning-tools button:active {
-    background-color: #f2f2f2 !important;
-    color: #666 !important;
-}
-
-body.wb-chat #chat .wb-grid img:active {
-    opacity: .76;
-}
-
-body.wb-chat #send_but:active,
-body.wb-chat #mes_stop:active {
-    filter: brightness(.9);
+body.wb #wb-app .wb-visit-follow:active {
+    opacity: .65;
     transform: scale(.96);
-}
-
-body.wb-chat #options_button:active,
-body.wb-chat #extensionsMenuButton:active {
-    background-color: rgba(0, 0, 0, .06);
-}
-
-body.wb-chat #chat .mes .mes_edit_buttons .menu_button:active {
-    opacity: .6;
-}
-
-/* 兜底：没单独写按下样式的自绘按钮也有一点即时反馈 */
-body.wb :where(#wb-app, #wb-sheet, #wb-decor, #wb-look, #wb-ask, #wb-persona) :where(button, [role="button"]):not(:disabled):active {
-    filter: brightness(.94);
 }
