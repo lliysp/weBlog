@@ -3484,11 +3484,6 @@ function openSearch() {
 function refreshMessage(mesid) {
     const mes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
     if (!mes) return;
-    // .mes_buttons 被搬进了卡片底栏，拆底栏前先搬回去，否则 ST-Archive 的书签按钮会一起被删
-    const nativeButtons = mes.querySelector('.wb-card-foot .mes_buttons');
-    if (nativeButtons) {
-        (mes.querySelector('.mes_block') || mes).appendChild(nativeButtons);
-    }
     mes.querySelectorAll('.wb-msg-head, .wb-msg-media, .wb-card-foot, .wb-verline').forEach(node => node.remove());
     delete mes.dataset.wb;
     decorateMessages();
@@ -5064,19 +5059,9 @@ function decorateMessages() {
         foot.dataset.wbFoot = footSignature(decoRe, swipes, like);
         foot.innerHTML = chatFootHtml(decoRe, swipes, like);
         block.appendChild(foot);
-        placeArchiveSlot(mes, foot);
     }
     // 老楼层没有 token 数的话用原生分词器补算（异步，算完再刷新一次）
     void ensureTokenCounts();
-}
-
-/** ST-Archive 会往原生 .mes_buttons 里注入「收录此句」书签按钮；把整条按钮栏搬进卡片底栏，
- *  免得被我们隐藏原生按钮栏的规则一起藏掉（ST-Archive 的同步/点击仍按 .mes 找，不受影响） */
-function placeArchiveSlot(mes, foot) {
-    const buttons = mes.querySelector('.mes_buttons');
-    if (!buttons || !foot || buttons.parentElement === foot) return;
-    buttons.classList.add('wb-native-buttons');
-    foot.appendChild(buttons);
 }
 
 /** 赞数：优先用酒馆存的 message.extra.token_count；没有就看楼层里的 .tokenCounterDisplay。
@@ -5363,6 +5348,22 @@ function openMessageMenu(mes, trigger = null) {
             target.click();
         });
         menu.appendChild(row);
+    }
+
+    // ST-Archive 的「收录此句」书签按钮藏在我们藏掉的原生 .mes_buttons 里，收进转发菜单
+    const archiveBtn = mes.querySelector('.mes-bookmark-btn');
+    if (archiveBtn) {
+        const saved = archiveBtn.classList.contains('saved');
+        const row = document.createElement('button');
+        row.className = 'wb-mm-item';
+        row.innerHTML = `<i class="fa-${saved ? 'solid' : 'regular'} fa-bookmark"></i><span>${saved ? '取消收录' : '收录此句'}</span>`;
+        row.addEventListener('click', event => {
+            event.stopPropagation();
+            closeMessageMenus();
+            archiveBtn.click();
+        });
+        menu.appendChild(row);
+        count += 1;
     }
 
     // 提示词拆分：原生入口是 .mes_prompt，模板里默认 inline none，有存档才打开
