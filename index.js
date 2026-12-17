@@ -5275,6 +5275,44 @@ const MSG_ACTIONS = [
     ['显示消息', 'fa-eye-slash', '.mes_unhide'],
 ];
 
+/** 原生消息按钮类名：转发菜单已经手动收过它们，扫描扩展按钮时要排除 */
+const NATIVE_MES_ACTION_CLASSES = new Set([
+    'extraMesButtons', 'extraMesButtonsHint', 'mes_translate', 'sd_message_gen', 'mes_narrate',
+    'mes_prompt', 'mes_hide', 'mes_unhide', 'mes_media_gallery', 'mes_media_list', 'mes_embed',
+    'mes_swipe_picker', 'mes_create_bookmark', 'mes_create_branch', 'mes_copy', 'mes_bookmark', 'mes_edit',
+]);
+
+/** 扩展塞进原生 .mes_buttons 的其它消息动作（比如楼层收藏插件）也收进转发菜单 */
+function customMessageActions(mes) {
+    const root = mes.querySelector('.mes_buttons');
+    if (!root) return [];
+    const candidates = [...root.querySelectorAll('*')].filter(el => {
+        if (!(el.matches('button, [role="button"], .mes_button, .mes-bookmark-btn, [title], [aria-label]'))) return false;
+        if ([...NATIVE_MES_ACTION_CLASSES].some(name => el.classList.contains(name))) return false;
+        if (el.hidden || getComputedStyle(el).display === 'none') return false;
+        return true;
+    });
+    // 只取最内层的可点元素，避免包着一颗图标的容器和图标同时进菜单
+    return candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
+}
+
+function customMessageActionLabel(el) {
+    if (el.classList.contains('mes-bookmark-btn')) {
+        return el.classList.contains('saved') ? '取消收藏本楼' : '收藏本楼';
+    }
+    const raw = (el.getAttribute('title') || el.getAttribute('aria-label') || el.textContent || '').trim();
+    return raw.replace(/\s+/g, ' ').slice(0, 24) || '自定义操作';
+}
+
+function customMessageActionIcon(el) {
+    if (el.classList.contains('mes-bookmark-btn')) {
+        return el.classList.contains('saved') ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark';
+    }
+    const iconEl = el.matches('[class*="fa-"]') ? el : el.querySelector('[class*="fa-"]');
+    const classes = iconEl ? [...iconEl.classList].filter(name => name.startsWith('fa-')) : [];
+    return classes.length ? classes.join(' ') : 'fa-solid fa-puzzle-piece';
+}
+
 /** 复制文本：局域网 http 不是安全上下文，clipboard 常不可用，留 execCommand 兜底 */
 async function copyText(text) {
     const value = String(text || '');
@@ -5350,17 +5388,17 @@ function openMessageMenu(mes, trigger = null) {
         menu.appendChild(row);
     }
 
-    // ST-Archive 的「收录此句」书签按钮藏在我们藏掉的原生 .mes_buttons 里，收进转发菜单
-    const archiveBtn = mes.querySelector('.mes-bookmark-btn');
-    if (archiveBtn) {
-        const saved = archiveBtn.classList.contains('saved');
+    // 扩展注入到原生 .mes_buttons 的其它消息动作（比如 ST-Archive 的楼层书签）统一收进菜单
+    for (const actionEl of customMessageActions(mes)) {
+        const label = customMessageActionLabel(actionEl);
+        const icon = customMessageActionIcon(actionEl);
         const row = document.createElement('button');
         row.className = 'wb-mm-item';
-        row.innerHTML = `<i class="fa-${saved ? 'solid' : 'regular'} fa-bookmark"></i><span>${saved ? '取消收录' : '收录此句'}</span>`;
+        row.innerHTML = `<i class="${esc(icon)}"></i><span>${esc(label)}</span>`;
         row.addEventListener('click', event => {
             event.stopPropagation();
             closeMessageMenus();
-            archiveBtn.click();
+            actionEl.click();
         });
         menu.appendChild(row);
         count += 1;
