@@ -1379,6 +1379,9 @@
 
     body.wb-chat #chat .mes .mes_block {
         padding: 0 !important;
+        /* ST 给 .mes_block 设了 overflow-x:hidden / overflow-y:clip，
+           会把探出头像外的头像框在消息块边界切掉，看起来像被切成了方形 */
+        overflow: visible !important;
     }
 
     body.wb-chat #chat .mes .mes_text {
