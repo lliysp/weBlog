@@ -1580,7 +1580,8 @@
 
     body.wb #chat .wb-num { font-size: 13px; }
 
-    /* 思考链：直接用酒馆原生 details/summary（展开/复制/编辑/流式刷新全交给 ST），这里只换样式 */
+    /* 思考链：行为和展开/复制/编辑/流式刷新都用酒馆原生 details/summary，
+       视觉换成 weBlog 的黄色「热门」印章 + 一排扁平图标 */
     body.wb-chat #chat .mes {
         position: relative;
     }
@@ -1602,45 +1603,65 @@
 
     body.wb-chat #chat .mes .mes_reasoning_header {
         margin: 0 !important;
-        padding: 0 16px 0 0 !important;
+        padding: 0 !important;
         border-radius: 0;
         background: transparent !important;
         color: #9a9a9a;
-        font-size: 12px;
+        font-size: 0;
         align-items: center;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_header_title {
-        font-size: 12px;
-        color: #9a9a9a;
+        display: inline-flex;
+        align-items: center;
+        font-size: 0;
+        line-height: 1;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_header_title::before {
+        content: '热门';
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 16px;
+        padding: 0 4px;
+        border: 1px solid #f0b400;
+        border-radius: 3px;
+        background: transparent;
+        color: #e0a100;
+        font-size: 10px;
+        line-height: 1;
+        white-space: nowrap;
+        box-sizing: border-box;
+    }
+
+    body.wb-chat #chat .mes .mes_reasoning_details[open] .mes_reasoning_header_title::before {
+        background: #fff3d6;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_details .mes_reasoning_arrow {
-        right: 0;
-        width: 12px;
-        height: 12px;
-        font-size: 12px;
-        color: #b0b0b0;
+        display: none !important;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_actions {
         margin: 0 0 0 auto !important;
-        gap: 4px;
+        gap: 10px;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_actions .mes_button {
-        width: 24px;
-        height: 24px;
+        width: 22px;
+        height: 22px;
         margin: 0;
         border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: #b0b0b0;
-        font-size: 12px;
+        border-radius: 0;
+        background: transparent !important;
+        color: #9a9a9a !important;
+        font-size: 13px;
+        padding: 0;
     }
 
     body.wb-chat #chat .mes .mes_reasoning_actions .mes_button:active {
-        background: #f2f2f2;
+        background: #f2f2f2 !important;
     }
 
     body.wb-chat #chat .mes .mes_reasoning {
