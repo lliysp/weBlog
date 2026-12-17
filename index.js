@@ -5479,7 +5479,6 @@ function bindChatActions() {
                 const block = chName?.parentElement || editingMes.querySelector('.mes_block');
                 if (block) {
                     block.insertBefore(row, chName ? chName.nextSibling : block.firstChild);
-                    row.style.removeProperty('display');
                 }
             }
             editingMes.classList.remove('wb-editing');

@@ -1151,7 +1151,7 @@
         height: 34px;
         padding: 0 12px;
         border-radius: 17px;
-        background: #fff;
+        background: #f4f4f4;
         font-size: 15px;
         color: #333;
         min-width: 0;
@@ -1287,9 +1287,15 @@
         display: none !important;
     }
 
+    /* 编辑按钮排只在编辑中显示；原生退出编辑会把内联 display 设成 none，
+       这里再兜一层，防止编辑完那一排留在消息顶部 */
+    body.wb-chat #chat .mes:not(.wb-editing) .mes_edit_buttons {
+        display: none !important;
+    }
+
     /* 长按进入编辑时，保存/取消那一排要露出来（原生会自己加 display:flex 内联样式，
        别被上面的隐藏规则压掉） */
-    body.wb-chat #chat .mes .mes_edit_buttons {
+    body.wb-chat #chat .mes.wb-editing .mes_edit_buttons {
         display: flex !important;
         align-items: center;
         justify-content: flex-start;
@@ -4759,8 +4765,8 @@
     /* 顶栏背景改成铺满整个头部：从最上面一直到「综合/智搜…」那一排，
        里面三行都透明，图片/渐变统一由 #wb-chatbar 画 */
     body.wb.wb-chat #wb-chatbar {
-        background-color: #ffedd9;
-        background-image: var(--wb-bar-bg, linear-gradient(160deg, #fff1e2 0%, #ffe3c8 55%, #ffd7b0 100%));
+        background-color: #fff;
+        background-image: var(--wb-bar-bg, none);
         background-size: cover;
         background-position: center top;
         background-repeat: no-repeat;
