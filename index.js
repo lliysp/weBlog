@@ -185,7 +185,7 @@ async function loadChats() {
     const response = await fetch('/api/chats/recent', {
         method: 'POST',
         headers: c.getRequestHeaders(),
-        body: JSON.stringify({ max: 40, pinned: [] }),
+        body: JSON.stringify({ max: 20, pinned: [] }),
         cache: 'no-cache',
     });
     if (!response.ok) throw new Error(`recent chats ${response.status}`);
@@ -5708,20 +5708,6 @@ function bindChatActions() {
     }
 }
 
-/** 聊天记录最底下的「已经到底了~」，ST 重画 #chat 后会被清掉，这里按需补回来 */
-function ensureChatEnd() {
-    if (!document.body.classList.contains('wb-chat')) return;
-    const chatEl = document.querySelector('#chat');
-    if (!chatEl) return;
-    let end = chatEl.querySelector('.wb-p-end');
-    if (!end) {
-        end = document.createElement('div');
-        end.className = 'wb-p-end';
-        end.textContent = '已经到底了~';
-    }
-    if (end.parentElement !== chatEl || end !== chatEl.lastElementChild) chatEl.appendChild(end);
-}
-
 function updateChat() {
     // 收起态原生菜单不在这里收：聊天更新（尤其是 ST 晚来的 CHAT_CHANGED / 450ms 兜底刷新）
     // 会把用户刚点开的分享/评论菜单关掉。菜单交给外部点击、再次点按钮、点菜单项、开评论区来收。
@@ -5738,7 +5724,6 @@ function updateChat() {
         syncFootCounts();
     }
     syncCardBgs();
-    ensureChatEnd();
 }
 
 let footTokenFlag = null;
@@ -6344,9 +6329,8 @@ function wireEvents() {
     const chat = document.querySelector('#chat');
     if (chat) {
         new MutationObserver(records => {
-            // 我们自己补的「已经到底了」也会触发 childList，忽略它，避免多跑一轮 updateChat
             const relevant = records.some(record => [...record.addedNodes, ...record.removedNodes]
-                .some(node => !(node instanceof Element && node.classList.contains('wb-p-end'))));
+                .some(node => node instanceof Element));
             if (!relevant) return;
             // 新楼层要在同一帧里先挂上 weBlog 的头/脚，否则 ST 插入原生卡片后先画一帧，
             // 下一轮 updateChat 再补我们的头/脚，用户会看到卡片“跳一下”。
@@ -6357,9 +6341,6 @@ function wireEvents() {
             if (addedMes && document.body.classList.contains('wb-chat')) {
                 try { decorateMessages(); } catch { /* 忽略 */ }
             }
-            // ST 会把新楼层插在「已经到底了」后面；这里立刻把尾巴挪回最后，
-            // 否则用户会看到这行字先跑到新卡片上面，下一轮 updateChat 再沉下去。
-            ensureChatEnd();
             if (addedMes && atBottom) chat.scrollTop = chat.scrollHeight;
             updateMode();
         }).observe(chat, { childList: true });

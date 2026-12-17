@@ -1106,7 +1106,7 @@
     }
 
     body.wb-chat #chat {
-        padding-bottom: 86px !important;
+        padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
     }
 
     body.wb-chat #wb-chatbar {
@@ -1242,15 +1242,6 @@
     body.wb-chat #chat {
         padding-top: 100px !important;
         background: #f5f6f7 !important;
-    }
-
-    body.wb #chat .wb-p-end {
-        width: 100%;
-        align-self: stretch;
-        padding: 18px 0 8px;
-        text-align: center;
-        font-size: 12px;
-        color: #cfcfcf;
     }
 
     body.wb-chat #chat .mes {
@@ -2319,7 +2310,7 @@
     }
 
     body.wb-chat #chat {
-        padding-bottom: 10px !important;
+        padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
     }
 
     body.wb-chat #send_form {
@@ -4300,11 +4291,15 @@
 
     body.wb #wb-app .wb-visit-follow {
         flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 26px;
+        padding: 0 12px;
         font-size: 12px;
         line-height: 1;
-        padding: 6px 14px;
         border: 1px solid #ff8200;
-        border-radius: 14px;
+        border-radius: 13px;
         color: #ff8200;
         background: #fff;
         /* 从 span 换成 button：抹掉按钮默认字体和外观 */
@@ -6398,6 +6393,7 @@ body.wb-chat #wb-chatbar .wb-back,
 body.wb-chat #wb-chatbar .wb-more,
 body.wb #wb-app .wb-me-bar .wb-back,
 body.wb #wb-app .wb-me-bar .wb-gear,
+body.wb #wb-app .wb-visit-follow,
 body.wb-chat #chat .wb-hot,
 body.wb #chat .wb-reasoning-tools button,
 body.wb #wb-app .wb-act,
@@ -6414,6 +6410,7 @@ body.wb-chat #wb-chatbar .wb-back::after,
 body.wb-chat #wb-chatbar .wb-more::after,
 body.wb #wb-app .wb-me-bar .wb-back::after,
 body.wb #wb-app .wb-me-bar .wb-gear::after,
+body.wb #wb-app .wb-visit-follow::after,
 body.wb #chat .wb-reasoning-tools button::after,
 body.wb-chat #wb-inputbar .wb-ib-btn::after,
 body.wb-chat #send_but::after,
@@ -6455,9 +6452,4 @@ body.wb #wb-app .wb-menu-cell {
 body.wb #wb-app .wb-me-all {
     padding: 8px 6px;
     margin: -8px -6px;
-}
-
-body.wb #wb-app .wb-visit-follow {
-    min-height: 34px;
-    padding: 8px 16px;
 }
