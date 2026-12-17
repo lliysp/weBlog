@@ -5023,7 +5023,11 @@ function decorateMessages() {
                     ${vipBadge(msgDeco.level, msgDeco.vipStyle)}
                     <span class="wb-caret" data-card-decor="${mesid}" title="装饰卡片">${ICON.chevron}</span>
                 </div>
-                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}<span class="wb-card-meta">${time} #${mesid}</span></div>
+                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}<span class="wb-card-meta">${time} #${mesid}</span>${isUser ? '' : `<div class="wb-reasoning-tools">
+                    <button data-wb-r="close" title="收起">${ICON.up}</button>
+                    <button data-wb-r="copy" title="复制">${ICON.copy}</button>
+                    <button data-wb-r="edit" title="编辑">${ICON.pen}</button>
+                </div>`}</div>
             </div>`;
         block.insertBefore(head, block.firstChild);
 
@@ -5504,6 +5508,24 @@ function bindChatActions() {
             event.stopPropagation();
             const rDetails = reasoningToggle.closest('.mes')?.querySelector('.mes_reasoning_details');
             if (rDetails?.dataset.hasContent === 'true') rDetails.open = !rDetails.open;
+            return;
+        }
+        // 自绘的收起/复制/编辑：只在原生 details 的展开状态和内容上操作
+        const reasoningAction = event.target.closest('.wb-reasoning-tools [data-wb-r]');
+        if (reasoningAction) {
+            event.stopPropagation();
+            const rMes = reasoningAction.closest('.mes');
+            const rDetails = rMes?.querySelector('.mes_reasoning_details');
+            if (!rMes || !rDetails) return;
+            const action = reasoningAction.dataset.wbR;
+            if (action === 'close') {
+                rDetails.open = false;
+            } else if (action === 'copy') {
+                const current = rDetails.querySelector('.mes_reasoning')?.textContent?.trim() || '';
+                if (current) void navigator.clipboard?.writeText(current);
+            } else if (action === 'edit') {
+                editMessage(rMes);
+            }
             return;
         }
         // 编辑完成/取消：把「编辑中」标记去掉，底部那行回来

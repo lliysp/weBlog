@@ -1611,21 +1611,8 @@
         margin: 0 !important;
     }
 
-    /* 原生 summary 里只露出操作按钮；展开后在右侧出现，收起时不占高度 */
+    /* 原生 summary 整行藏掉：展开/收起由日期前「热门」驱动，操作按钮用自绘的三颗 */
     body.wb-chat #chat .mes .mes_reasoning_summary {
-        margin: 0 !important;
-        list-style: none;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 6px;
-    }
-
-    body.wb-chat #chat .mes .mes_reasoning_details summary::-webkit-details-marker {
-        display: none !important;
-    }
-
-    body.wb-chat #chat .mes .mes_reasoning_header_block,
-    body.wb-chat #chat .mes .mes_reasoning_details .mes_reasoning_arrow {
         display: none !important;
     }
 
@@ -1642,25 +1629,38 @@
         background: #fff3d6;
     }
 
-    body.wb-chat #chat .mes .mes_reasoning_actions {
-        margin: 0 0 0 auto !important;
+    body.wb #chat .wb-reasoning-tools {
+        display: none;
+        align-items: center;
         gap: 10px;
+        margin-left: auto;
+        flex-wrap: nowrap;
     }
 
-    body.wb-chat #chat .mes .mes_reasoning_actions .mes_button {
+    body.wb-chat #chat .mes:has(.mes_reasoning_details[open]) .wb-reasoning-tools {
+        display: flex;
+    }
+
+    body.wb #chat .wb-reasoning-tools button {
         width: 22px;
         height: 22px;
-        margin: 0;
-        border: 0;
-        border-radius: 0;
-        background: transparent !important;
-        color: #9a9a9a !important;
-        font-size: 13px;
         padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        background: transparent;
+        color: #9a9a9a;
     }
 
-    body.wb-chat #chat .mes .mes_reasoning_actions .mes_button:active {
-        background: #f2f2f2 !important;
+    body.wb #chat .wb-reasoning-tools svg {
+        width: 14px;
+        height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
     }
 
     body.wb-chat #chat .mes .mes_reasoning {
