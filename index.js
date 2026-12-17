@@ -4785,8 +4785,11 @@ function applyPageDeco() {
     // 顶栏背景：本页单独设的优先，否则用外观里的全局顶栏，都没有就是 CSS 默认白底
     const globalTopbg = lookStore().topbg || '';
     const topbg = (page && page.topbg) || globalTopbg;
-    document.body.style.setProperty('--wb-chat-bg', 'none');
-    document.body.style.setProperty('--wb-bar-bg', topbg ? `url("${topbg}")` : 'none');
+    const setVar = (name, value) => {
+        if (document.body.style.getPropertyValue(name) !== value) document.body.style.setProperty(name, value);
+    };
+    setVar('--wb-chat-bg', 'none');
+    setVar('--wb-bar-bg', topbg ? `url("${topbg}")` : 'none');
     syncChatbar();
 }
 
@@ -4938,7 +4941,7 @@ function refreshDecorViews() {
     // 聊天页里改装饰时 #wb-app 是藏着的，别白画一遍首页；关聊天时 preShowFeed 会重画
     else if (!inChat) renderFeed();
     refreshChatBadges();
-    syncCardBgs();
+    syncCardBgs(true);
 }
 
 /** 聊天页已经画好的消息：装饰改了以后只换头像 V 和名字旁的会员标，不重排消息 */
@@ -4997,6 +5000,8 @@ function decorateMessages() {
         const block = mes.querySelector('.mes_block');
         if (!block) continue;
         mes.dataset.wb = '1';
+        const reasoningDetails = mes.querySelector('.mes_reasoning_details');
+        if (reasoningDetails) mes.classList.toggle('wb-reasoning-open', reasoningDetails.open);
 
         const name = mes.getAttribute('ch_name') || '';
         const isUser = mes.getAttribute('is_user') === 'true';
@@ -5109,15 +5114,21 @@ async function ensureTokenCounts() {
     if (changed) syncFootCounts();
 }
 
+let cardBgKey = '';
+
 /** 卡片背景：单张楼层自己的 bg 优先，其次跟角色走（角色/用户装饰里的 cardBg）
- *  不再用「装饰本页」的图片（2026-12-15 用户决定砍掉页面级） */
-function syncCardBgs() {
+ *  不再用「装饰本页」的图片（2026-12-15 用户决定砍掉页面级）。
+ *  每次聊天更新都全量扫楼层太浪费，角色/用户背景没变时直接跳过，装饰改了才强制重扫。 */
+function syncCardBgs(force = false) {
     const c = ctx();
     const store = wbSettings();
     const charAvatar = c.characters?.[c.characterId]?.avatar || '';
     const personaId = currentPersonaId();
     const charBg = charAvatar ? (charDeco(charAvatar, store).cardBg || '') : '';
     const meBg = personaId ? (charDeco(personaId, store).cardBg || '') : '';
+    const key = `${charAvatar}\n${charBg}\n${personaId}\n${meBg}`;
+    if (!force && key === cardBgKey) return;
+    cardBgKey = key;
     for (const mes of document.querySelectorAll('#chat .mes[data-wb]')) {
         const mesid = Number(mes.getAttribute('mesid'));
         const isUser = mes.getAttribute('is_user') === 'true';
@@ -5710,12 +5721,17 @@ function updateChat() {
     bindChatActions();
     applyPageDeco();
     decorateMessages();
-    // 没有新楼层时 decorateMessages 会早退，但 token 开关 / 当前 persona 等状态
-    // 可能刚变过（比如从用户面板关掉抽屉）：这两个 sync 现在只改变化的部分，很便宜。
-    syncFootCounts();
+    // 没有新楼层时 decorateMessages 会早退；token 开关只在真的变了时才需要全量重算脚注数字
+    const tokenEnabled = Boolean(ctx().powerUserSettings?.message_token_count_enabled);
+    if (footTokenFlag !== tokenEnabled) {
+        footTokenFlag = tokenEnabled;
+        syncFootCounts();
+    }
     syncCardBgs();
     ensureChatEnd();
 }
+
+let footTokenFlag = null;
 
 function mount() {
     if (state.mounted) return;
@@ -6293,6 +6309,13 @@ function wireEvents() {
     try {
         c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => updateMode());
     } catch { /* 事件不可用就只靠观察器 */ }
+
+    // 思考链展开状态跟原生 details 的 toggle 事件同步（不再用 :has 每轮样式失效都重算）
+    document.addEventListener('toggle', event => {
+        const details = event.target;
+        if (!(details instanceof Element) || !details.classList.contains('mes_reasoning_details')) return;
+        details.closest('.mes')?.classList.toggle('wb-reasoning-open', details.open);
+    }, true);
 
     // 用户在「用户设置 · 主题颜色」里改颜色时，ST 会写 html 的 style，这里跟着刷新正文颜色
     let textColorRaf = 0;

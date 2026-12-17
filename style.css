@@ -1625,7 +1625,7 @@
         display: inline-flex !important;
     }
 
-    body.wb-chat #chat .mes:has(.mes_reasoning_details[open]) .wb-hot {
+    body.wb-chat #chat .mes.wb-reasoning-open .wb-hot {
         background: #fff3d6;
     }
 
@@ -1637,7 +1637,7 @@
         flex-wrap: nowrap;
     }
 
-    body.wb-chat #chat .mes:has(.mes_reasoning_details[open]) .wb-reasoning-tools {
+    body.wb-chat #chat .mes.wb-reasoning-open .wb-reasoning-tools {
         display: flex;
     }
 
