@@ -434,7 +434,7 @@ async function restoreLastUi(saved, appReady) {
 //
 // 两处都只在这里定义，别的地方一律调 verifyBadge() / vipBadge()：
 //   认证 V：按类型区分颜色（黄/蓝/金/红），类型名就是 data-v 的值
-//   会员：按「样式（配色）× 等级（1–6，罗马数字）」组合
+//   会员：按「样式（配色）× 等级（1–10，罗马数字）」组合
 // 以后加一种 V 或一种会员配色，只往这两张表里加一行，卡片/消息/主页同时生效。
 
 const VERIFY_TYPES = {
@@ -451,7 +451,8 @@ const VIP_STYLES = {
     red: { crownFill: '#3a2323', crownStroke: '#f0a0a0', ribbon: '#ff9b8f', edge: '#e06455', text: '#7a1f14' },
 };
 
-const VIP_ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ'];
+const VIP_ROMAN = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'];
+const VIP_MAX = VIP_ROMAN.length - 1;
 
 // 装饰面板里的显示名（数据里存的永远是上面两张表的键）
 const VERIFY_LABEL = { none: '无', yellow: '黄V', blue: '蓝V', gold: '金V', red: '红V' };
@@ -464,10 +465,10 @@ function verifyBadge(type = '') {
     return `<span class="wb-badge" data-v="${esc(type)}">${conf.label}</span>`;
 }
 
-/** 会员标：皇冠压缎带，level 1–6，style 取 VIP_STYLES 的键 */
+/** 会员标：皇冠压缎带，level 1–10，style 取 VIP_STYLES 的键 */
 function vipBadge(level = 2, style = 'gold') {
     const lv = Number(level);
-    if (!Number.isFinite(lv) || lv < 1 || lv > 6) return '';
+    if (!Number.isFinite(lv) || lv < 1 || lv > VIP_MAX) return '';
     const s = VIP_STYLES[style] || VIP_STYLES.gold;
     const roman = VIP_ROMAN[lv];
     const svg = `<svg class="wb-vip-ribbon" viewBox="0 0 50 18" aria-hidden="true">
@@ -491,7 +492,7 @@ function charDeco(avatar, store = wbSettings()) {
     if (typeof deco.cardBg !== 'string') deco.cardBg = '';
     if (typeof deco.frame !== 'string') deco.frame = '';
     const lv = Number(deco.level);
-    deco.level = Number.isFinite(lv) && lv >= 0 && lv <= 6 ? lv : 0;
+    deco.level = Number.isFinite(lv) && lv >= 0 && lv <= VIP_MAX ? lv : 0;
     if (!VIP_STYLES[deco.vipStyle]) deco.vipStyle = 'gold';
     return deco;
 }
@@ -509,7 +510,7 @@ function openCharDecor(avatar, label = '') {
             <div class="wb-decor-nums">
                 <label>认证<select data-cd-select="verify">${['', ...Object.keys(VERIFY_TYPES).filter(k => k !== 'none')].map(key =>
                     `<option value="${key}" ${(deco.verify || '') === key ? 'selected' : ''}>${key ? (VERIFY_LABEL[key] || key) : '无'}</option>`).join('')}</select></label>
-                <label>等级<input data-cd-level type="number" min="0" max="6" inputmode="numeric" value="${deco.level}"></label>
+                <label>等级<input data-cd-level type="number" min="0" max="${VIP_MAX}" inputmode="numeric" value="${deco.level}"></label>
                 <label>会员<select data-cd-select="vipStyle">${Object.keys(VIP_STYLES).map(key =>
                     `<option value="${key}" ${deco.vipStyle === key ? 'selected' : ''}>${VIP_LABEL[key] || key}</option>`).join('')}</select></label>
             </div>
@@ -609,7 +610,7 @@ function openCharDecor(avatar, label = '') {
             if (verify) deco.verify = verify;
             else delete deco.verify;
             const lv = Math.round(Number(box.querySelector('[data-cd-level]')?.value) || 0);
-            deco.level = lv >= 0 && lv <= 6 ? lv : 0;
+            deco.level = lv >= 0 && lv <= VIP_MAX ? lv : 0;
             deco.vipStyle = box.querySelector('[data-cd-select="vipStyle"]')?.value || 'gold';
             // 认证/会员这类装饰以前走 saveSettingsDebounced（1s 防抖），点完保存马上刷新会丢；
             // 这里直接调原生 saveSettings，并等 SETTINGS_UPDATED 确认确实写进服务器后再关面板。
