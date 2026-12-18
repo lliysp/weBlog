@@ -27,6 +27,8 @@ const FEED_MAX_DEFAULT = 20;
 const FEED_MAX_MIN = 5;
 const FEED_MAX_MAX = 100;
 const FEED_CHIP_LIMIT = 6;
+// 酒馆原生系统消息的名字（script.js 的 systemUserName）；隐藏的普通楼层沿用角色/用户自己的名字
+const NATIVE_SYSTEM_NAME = 'SillyTavern System';
 
 const state = {
     chats: [],
@@ -100,6 +102,7 @@ function updateViewportHeight() {
         if (height > 0 && height !== lastViewportHeight) {
             lastViewportHeight = height;
             document.body.style.setProperty('--wb-vh', `${height}px`);
+            ensureEditRowVisible();
         }
     });
 }
@@ -714,10 +717,10 @@ function feedCard(item) {
     </article>`;
 }
 
-function feedAuthors() {
+function feedAuthors(items = state.chats) {
     const seen = new Set();
     const authors = [];
-    for (const item of state.chats) {
+    for (const item of items) {
         const id = item.avatar || item.group;
         if (!id || seen.has(id)) continue;
         seen.add(id);
@@ -726,9 +729,14 @@ function feedAuthors() {
     return authors;
 }
 
+/** 首页当前 tab 能看到的对话：精选只看收藏的对话 */
+function feedSource() {
+    return state.tab === 'featured' ? state.chats.filter(item => isFav(item)) : state.chats;
+}
+
 /** 首页名字筛选右端的「展开」：照 srBook 的选人弹层，双列 pill 网格 */
 function openFeedFilter() {
-    const authors = feedAuthors();
+    const authors = feedAuthors(feedSource());
     showSheet(`
         <div class="wb-sheet-title">选择角色</div>
         <div class="wb-filter-grid">
@@ -746,11 +754,14 @@ function openFeedFilter() {
 // ---------------------------------------------------------------- 页面
 
 function viewFeed() {
-    let list = state.chats;
-    if (state.tab === 'featured') list = list.filter(item => isFav(item));
+    const source = feedSource();
+    const authors = feedAuthors(source);
+    // 当前筛选的角色在当前 tab 下已经没有对话（例如在精选里取消了最后一个收藏）→ 清掉筛选
+    if (state.filter && !authors.some(author => author.id === state.filter)) state.filter = null;
+    let list = source;
     if (state.filter) list = list.filter(item => (item.avatar || item.group) === state.filter);
 
-    const chips = feedAuthors().slice(0, FEED_CHIP_LIMIT).map(author =>
+    const chips = authors.slice(0, FEED_CHIP_LIMIT).map(author =>
         `<span class="wb-strip-item ${state.filter === author.id ? 'is-on' : ''}" data-filter="${esc(author.id)}">${esc(author.name)}</span>`);
 
     const body = state.loading && !state.loaded
@@ -1451,9 +1462,9 @@ function openCharTagPicker() {
     const tags = charTags();
     showSheet(`
         <div class="wb-sheet-title">分组（角色标签）</div>
-        <button class="wb-sheet-row is-left ${store.tag ? '' : 'is-danger'}" data-pick="t:">全部</button>
-        <button class="wb-sheet-row is-left ${store.tag === 'none' ? 'is-danger' : ''}" data-pick="t:none">未分组</button>
-        ${tags.map(tag => `<button class="wb-sheet-row is-left ${store.tag === tag ? 'is-danger' : ''}" data-pick="t:${esc(tag)}">${esc(tag)}</button>`).join('')}
+        <button class="wb-sheet-row is-left ${store.tag ? '' : 'is-on'}" data-pick="t:">全部</button>
+        <button class="wb-sheet-row is-left ${store.tag === 'none' ? 'is-on' : ''}" data-pick="t:none">未分组</button>
+        ${tags.map(tag => `<button class="wb-sheet-row is-left ${store.tag === tag ? 'is-on' : ''}" data-pick="t:${esc(tag)}">${esc(tag)}</button>`).join('')}
         <button class="wb-sheet-row is-left" data-pick="manage">⚙ 设置标签</button>
         <button class="wb-sheet-row is-cancel" data-pick="cancel">取消</button>
     `, pick => {
@@ -1470,6 +1481,10 @@ function openCharTagPicker() {
         if (!pick.startsWith('t:')) return;
         charListStore().tag = pick.slice(2);
         charListStore().tab = 'group';
+        // 弹层不关（方便连续切换）：把当前选中项的高亮立刻挪到被点的标签上
+        document.querySelectorAll('#wb-sheet [data-pick^="t:"]').forEach(btn => {
+            btn.classList.toggle('is-on', btn.dataset.pick === pick);
+        });
         setView('chars');
     });
 }
@@ -2229,8 +2244,8 @@ function teardownWorldSelect() {
 
 /** 开世界书面板：等原生把 option 渲染出来、换成自绘列表之后再露出来，
  *  否则会先看到原生多选（深灰选中条）闪一下 */
-function openWorldPanel() {
-    const handle = openDrawerFromMenu('WI-SP-button', '世界书', { deferHide: true });
+function openWorldPanel({ fromChat = false } = {}) {
+    const handle = openDrawerFromMenu('WI-SP-button', '世界书', { deferHide: true, fromChat });
     if (!handle) return;
     const started = performance.now();
     const attempt = () => {
@@ -2891,6 +2906,15 @@ function messageDeco(mesid, chat = ctx().chat) {
     return deco;
 }
 
+/** 这条楼层是谁发的：群聊里用消息自带的 original_avatar，普通聊天回落到当前角色 */
+function messageSenderAvatar(mes, message, fallback = '') {
+    if (mes.getAttribute('is_user') === 'true') return '';
+    if (message?.original_avatar) return message.original_avatar;
+    if (fallback) return fallback;
+    const name = mes.getAttribute('ch_name') || '';
+    return (ctx().characters || []).find(char => char.name === name)?.avatar || '';
+}
+
 function persistDeco(scope = 'message') {
     if (scope === 'card') {
         try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
@@ -3529,8 +3553,36 @@ function refreshMessage(mesid) {
     const mes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
     if (!mes) return;
     mes.querySelectorAll('.wb-msg-head, .wb-msg-media, .wb-card-foot, .wb-verline').forEach(node => node.remove());
+    mes.classList.remove('wb-system', 'wb-hidden');
     delete mes.dataset.wb;
     decorateMessages();
+}
+
+/** 隐藏/显示消息后同步卡片上的「已隐藏」标记（普通楼层的菜单和卡片结构保留） */
+function isHiddenChatMessage(mes) {
+    if (mes.getAttribute('is_system') !== 'true') return false;
+    const name = mes.getAttribute('ch_name') || '';
+    const type = mes.getAttribute('type') || '';
+    // 原生系统消息、评论（/comment 的 Note）和原生小系统消息不算隐藏楼层
+    if (name === NATIVE_SYSTEM_NAME || type === 'comment' || mes.classList.contains('smallSysMes')) return false;
+    return true;
+}
+
+function syncHiddenMarker(mes) {
+    if (!mes) return;
+    const hidden = isHiddenChatMessage(mes);
+    mes.classList.toggle('wb-hidden', hidden);
+    const metaRow = mes.querySelector('.wb-meta-row');
+    if (!metaRow) return;
+    let tag = metaRow.querySelector('.wb-hidden-tag');
+    if (hidden && !tag) {
+        tag = document.createElement('span');
+        tag.className = 'wb-hidden-tag';
+        tag.textContent = '已隐藏';
+        metaRow.insertBefore(tag, metaRow.querySelector('.wb-card-meta') || null);
+    } else if (!hidden && tag) {
+        tag.remove();
+    }
 }
 
 function openDecor(options) {
@@ -4152,7 +4204,7 @@ function closeComposer() {
     }
 }
 
-/** QR 助手入口：复用顶部“智搜”文字，不再往输入区加小火箭 */
+/** QR 助手入口：复用顶部“综合”文字，不再往输入区加小火箭 */
 function isQrAssistantOpen() {
     return Boolean(document.querySelector('#qr-assistant.visible'));
 }
@@ -4177,12 +4229,15 @@ function buildChatbar() {
         </div>
         <div class="wb-chat-stats">阅读量 <b>0</b> · 讨论量 <b>0</b><span class="wb-arrow">›</span></div>
         <nav class="wb-tabbar">
-            ${['综合', '智搜', '实时', '用户', '视频', '图片'].map(label => {
-                if (label === '智搜') {
-                    return `<span class="wb-tab wb-tab-qr" data-wb-tab="qr" aria-label="QR助手" title="QR助手">${label}</span>`;
-                }
-                return `<span class="wb-tab">${label}</span>`;
-            }).join('')}
+            ${[
+                ['综合', 'qr', 'QR助手'],
+                ['智搜', 'ai-config', '预设'],
+                ['实时', 'api', 'API 连接'],
+                ['用户', 'world', '世界书'],
+                ['视频', 'user-settings', '用户设置'],
+                ['图片', 'extensions', '扩展'],
+            ].map(([label, key, title]) =>
+                `<span class="wb-tab${key === 'qr' ? ' wb-tab-qr' : ''}" data-wb-tab="${key}" aria-label="${title}" title="${title}">${label}</span>`).join('')}
             <span class="wb-tab is-plus" data-wb-tab="menu">＋</span>
         </nav>`;
     (document.getElementById('sheld') || document.body).appendChild(bar);
@@ -4198,7 +4253,7 @@ function buildChatbar() {
         }
     });
 
-    // 标签栏：其余五个字纯装饰；“智搜”给 QR 助手做入口，＋ 打开我们的菜单页
+    // 标签栏：“综合”给 QR 助手做入口，后面五个字分别开原生抽屉，＋ 打开我们的菜单页
     bar.addEventListener('pointerdown', event => {
         if (event.target.closest('[data-wb-tab="qr"]')) qrEntryWasOpen = isQrAssistantOpen();
     });
@@ -4208,11 +4263,21 @@ function buildChatbar() {
         if (tab.dataset.wbTab === 'menu') {
             openWeBlogMenu();
         } else if (tab.dataset.wbTab === 'qr') {
-            // QR 的“点外部关闭”在 document capture：点开状态再点“智搜”时，
+            // QR 的“点外部关闭”在 document capture：点开状态再点“综合”时，
             // 菜单会先被它关掉；这里不要再触发一次，否则看起来永远关不掉。
             const wasOpen = qrEntryWasOpen;
             qrEntryWasOpen = false;
             if (!wasOpen) openQrAssistant();
+        } else if (tab.dataset.wbTab === 'ai-config') {
+            openDrawerFromMenu('ai-config-button', '预设', { fromChat: true });
+        } else if (tab.dataset.wbTab === 'api') {
+            openDrawerFromMenu('sys-settings-button', 'API 连接', { fromChat: true });
+        } else if (tab.dataset.wbTab === 'world') {
+            openWorldPanel({ fromChat: true });
+        } else if (tab.dataset.wbTab === 'user-settings') {
+            openDrawerFromMenu('user-settings-button', '用户设置', { fromChat: true });
+        } else if (tab.dataset.wbTab === 'extensions') {
+            openDrawerFromMenu('extensions-settings-button', '扩展', { fromChat: true });
         }
     });
 }
@@ -5057,11 +5122,17 @@ function refreshChatBadges() {
     const charD = charDeco(c.characters?.[c.characterId]?.avatar || '');
     const meId = currentPersonaId();
     const meD = meId ? charDeco(meId) : { verify: '', level: 0, vipStyle: 'gold', frame: '' };
+    const decoCache = new Map();
+    const decoFor = avatar => {
+        if (!avatar) return charD;
+        if (!decoCache.has(avatar)) decoCache.set(avatar, charDeco(avatar));
+        return decoCache.get(avatar);
+    };
     for (const head of document.querySelectorAll('#chat .mes[data-wb] .wb-msg-head')) {
         const avatar = head.querySelector('.wb-avatar');
         if (!avatar) continue;
         const isUser = avatar.hasAttribute('data-profile-avatar');
-        const d = isUser ? meD : charD;
+        const d = isUser ? meD : decoFor(head.querySelector('.wb-name')?.getAttribute('data-char-decor') || '');
         avatar.querySelector('.wb-badge')?.remove();
         avatar.querySelector('.wb-avatar-frame')?.remove();
         avatar.classList.toggle('has-frame', Boolean(d.frame));
@@ -5102,6 +5173,12 @@ function decorateMessages() {
     const meAvatar = currentPersonaId();
     const meDeco = meAvatar ? charDeco(meAvatar, store) : { verify: '', level: 0, vipStyle: 'gold' };
     const charDecoData = charAvatar ? charDeco(charAvatar, store) : { verify: '', level: 0, vipStyle: 'gold' };
+    const otherDeco = new Map();
+    const decoFor = avatar => {
+        if (!avatar || avatar === charAvatar) return charDecoData;
+        if (!otherDeco.has(avatar)) otherDeco.set(avatar, charDeco(avatar, store));
+        return otherDeco.get(avatar);
+    };
     for (const mes of fresh) {
         const block = mes.querySelector('.mes_block');
         if (!block) continue;
@@ -5115,15 +5192,23 @@ function decorateMessages() {
         const mesid = mes.getAttribute('mesid') || '';
         const time = mes.getAttribute('timestamp') || '';
         const avatarSrc = mes.querySelector('.mesAvatarWrapper img')?.getAttribute('src') || '';
-        const swipes = Number(c.chat?.[Number(mesid)]?.swipes?.length) || 1;
+        const message = c.chat?.[Number(mesid)];
+        const swipes = Number(message?.swipes?.length) || 1;
+        // is_system 有多种：酒馆系统消息（名字是 SillyTavern System）、评论（Note）、
+        // 以及用户点「隐藏消息」后被标成 is_system 的普通楼层。
+        // 隐藏的普通楼层仍要保留卡片和菜单，否则重新进对话后只剩一行居中灰字，连「显示消息」都没地方点。
+        const isHiddenRegular = isHiddenChatMessage(mes);
+        const isCompactSystem = isSystem && !isHiddenRegular;
 
-        if (isSystem) {
+        if (isCompactSystem) {
             mes.classList.add('wb-system');
             continue;
         }
+        if (isHiddenRegular) mes.classList.add('wb-hidden');
 
         const deco = messageDeco(Number(mesid), c.chat) || { images: [], stats: {}, bg: '' };
-        const msgDeco = isUser ? meDeco : charDecoData;
+        const senderAvatar = isUser ? meAvatar : messageSenderAvatar(mes, message, charAvatar);
+        const msgDeco = isUser ? meDeco : decoFor(senderAvatar);
         // 卡片背景：单张自己的优先，没有就跟角色/用户装饰走（和 syncCardBgs 一致）
         applyCardBg(mes, deco.bg || msgDeco.cardBg || '');
         const stats = deco.stats || {};
@@ -5137,11 +5222,11 @@ function decorateMessages() {
             <span class="wb-avatar${msgFrame ? ' has-frame' : ''}"${isUser ? ' data-profile-avatar="1"' : ''}>${avatarSrc ? `<img src="${esc(avatarSrc)}" alt="">` : ''}${msgFrame ? `<span class="wb-avatar-frame" style="background-image:url('${esc(msgFrame)}')"></span>` : ''}${verifyBadge(msgVerify)}</span>
             <div class="wb-card-main">
                 <div class="wb-name-row">
-                    <span class="wb-name ${isUser ? 'is-plain ' : ''}${msgDeco.level ? 'wb-vip-name' : ''}" ${isUser ? 'data-profile-decor="1"' : `data-char-decor="${esc(charAvatar)}" data-char-name="${esc(name)}"`}>${esc(name)}</span>
+                    <span class="wb-name ${isUser ? 'is-plain ' : ''}${msgDeco.level ? 'wb-vip-name' : ''}" ${isUser ? 'data-profile-decor="1"' : (senderAvatar ? `data-char-decor="${esc(senderAvatar)}" data-char-name="${esc(name)}"` : '')}>${esc(name)}</span>
                     ${vipBadge(msgDeco.level, msgDeco.vipStyle)}
                     <span class="wb-caret" data-card-decor="${mesid}" title="装饰卡片">${ICON.chevron}</span>
                 </div>
-                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}<span class="wb-card-meta">${time} #${mesid}</span>${isUser ? '' : `<div class="wb-reasoning-tools">
+                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}${isHiddenRegular ? '<span class="wb-hidden-tag">已隐藏</span>' : ''}<span class="wb-card-meta">${time} #${mesid}</span>${isUser ? '' : `<div class="wb-reasoning-tools">
                     <button data-wb-r="close" title="收起">${ICON.up}</button>
                     <button data-wb-r="copy" title="复制">${ICON.copy}</button>
                     <button data-wb-r="edit" title="编辑">${ICON.pen}</button>
@@ -5235,11 +5320,19 @@ function syncCardBgs(force = false) {
     const key = `${charAvatar}\n${charBg}\n${personaId}\n${meBg}`;
     if (!force && key === cardBgKey) return;
     cardBgKey = key;
+    const bgCache = new Map([[charAvatar, charBg]]);
+    const bgFor = avatar => {
+        if (!avatar) return charBg;
+        if (!bgCache.has(avatar)) bgCache.set(avatar, charDeco(avatar, store).cardBg || '');
+        return bgCache.get(avatar);
+    };
     for (const mes of document.querySelectorAll('#chat .mes[data-wb]')) {
         const mesid = Number(mes.getAttribute('mesid'));
         const isUser = mes.getAttribute('is_user') === 'true';
+        const message = c.chat?.[mesid];
+        const senderAvatar = isUser ? '' : messageSenderAvatar(mes, message, charAvatar);
         const own = messageDeco(mesid, c.chat)?.bg || '';
-        applyCardBg(mes, own || (isUser ? meBg : charBg));
+        applyCardBg(mes, own || (isUser ? meBg : bgFor(senderAvatar)));
     }
 }
 
@@ -5280,7 +5373,24 @@ function editMessage(mes) {
         if (row.parentElement !== area.parentElement || row.previousElementSibling !== area) {
             area.insertAdjacentElement('afterend', row);
         }
+        ensureEditRowVisible();
     }, 80);
+}
+
+/** 编辑态把按钮排滚进视口（ST 对最后一楼会保留原滚动位置；长文本/键盘弹出后按钮容易被顶到下面） */
+function ensureEditRowVisible() {
+    const chat = document.getElementById('chat');
+    const row = chat?.querySelector('.mes.wb-editing .mes_edit_buttons');
+    if (!chat || !row) return;
+    const rowRect = row.getBoundingClientRect();
+    const chatRect = chat.getBoundingClientRect();
+    const chatbarBottom = document.getElementById('wb-chatbar')?.getBoundingClientRect().bottom || 0;
+    const inputTop = document.getElementById('wb-inputbar')?.getBoundingClientRect().top || chatRect.bottom;
+    const top = Math.max(chatRect.top, chatbarBottom) + 8;
+    const bottom = Math.min(chatRect.bottom, inputTop) - 8;
+    if (bottom <= top) return;
+    if (rowRect.bottom > bottom) chat.scrollTop += rowRect.bottom - bottom;
+    else if (rowRect.top < top) chat.scrollTop -= top - rowRect.top;
 }
 
 // ---------------------------------------------------------------- 图片大图预览
@@ -5500,6 +5610,7 @@ function openMessageMenu(mes, trigger = null) {
                 return;
             }
             target.click();
+            if (label === '隐藏消息' || label === '显示消息') syncHiddenMarker(mes);
         });
         menu.appendChild(row);
     }

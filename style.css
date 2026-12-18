@@ -1282,6 +1282,9 @@
 
     /* 长按进入编辑时，保存/取消那一排要露出来（原生会自己加 display:flex 内联样式，
        别被上面的隐藏规则压掉） */
+    /* 长文本编辑时原生编辑框会随内容一直长高（field-sizing: content），
+       输入时浏览器把光标滚到屏幕底部，按钮排跟在编辑框下面就被顶出视口。
+       编辑框改成固定高度、内部滚动，按钮排留在下面不会消失。 */
     body.wb-chat #chat .mes.wb-editing .mes_edit_buttons {
         display: flex !important;
         align-items: center;
@@ -1344,6 +1347,9 @@
         display: block;
         width: 100% !important;
         min-height: 96px;
+        height: clamp(96px, calc(var(--wb-vh, 100dvh) * .3), 300px) !important;
+        max-height: none !important;
+        field-sizing: fixed !important;
         box-sizing: border-box;
         padding: 12px 14px !important;
         border: 0 !important;
@@ -1355,7 +1361,7 @@
         font-family: inherit;
         font-size: 15px !important;
         line-height: 1.65 !important;
-        resize: vertical;
+        resize: none;
     }
 
     /* 编辑中：底部「转发/评论/赞」和版本条先收起来，免得跟图标排叠在一起 */
@@ -1561,6 +1567,17 @@
     body.wb #chat .wb-meta-row .wb-card-meta {
         flex: 0 1 auto;
         min-width: 0;
+    }
+
+    body.wb #chat .wb-hidden-tag {
+        flex: 0 0 auto;
+        padding: 0 4px;
+        border: 1px solid #e3e3e3;
+        border-radius: 4px;
+        color: #9a9a9a;
+        font-size: 10px;
+        line-height: 15px;
+        white-space: nowrap;
     }
 
     body.wb #chat .wb-card-foot {
@@ -1827,6 +1844,12 @@
 
     body.wb #wb-sheet .wb-sheet-row.is-danger {
         color: #e5484d;
+    }
+
+    body.wb #wb-sheet .wb-sheet-row.is-on {
+        background: #fff3e6;
+        color: var(--wb-orange);
+        font-weight: 600;
     }
 
     body.wb #wb-sheet .wb-sheet-row[disabled] {
@@ -6219,7 +6242,7 @@
     }
 }
 
-/* ---------- QR助手：顶部“智搜”作为入口，不另加小火箭 ---------- */
+/* ---------- QR助手：顶部“综合”作为入口，不另加小火箭 ---------- */
 body.wb .wb-tab[data-wb-tab="qr"] {
     cursor: pointer;
 }
