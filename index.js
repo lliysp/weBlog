@@ -696,7 +696,7 @@ function feedCard(item) {
     const stats = deco.stats || {};
     // 卡片背景：这张卡片自己设的优先，没有就跟着角色/用户装饰里的 cardBg 走
     const bg = deco.bg || charD?.cardBg || '';
-    return `<article class="wb-card${bg ? ' has-card-bg' : ''}" data-chat="${esc(item.key)}" data-avatar="${esc(item.avatar || item.group)}"${bg ? ` style="--wb-card-bg:url('${esc(bg)}')"` : ''}>
+    return `<article class="wb-card" data-chat="${esc(item.key)}" data-avatar="${esc(item.avatar || item.group)}"${bg ? ` data-wb-bg="${esc(bg)}"` : ''}>
         <div class="wb-card-head">
             <span class="wb-decor-host" data-char-decor="${esc(item.avatar || item.group)}" data-char-name="${esc(item.name)}">${avatarNode(item, '', charD)}</span>
             <div class="wb-card-main">
@@ -3770,6 +3770,47 @@ function renderFeed() {
     root.innerHTML = RENDER.feed();
     const next = root.querySelector('.wb-page');
     if (next) next.scrollTop = scrollTop;
+    setupFeedCardBgs();
+}
+
+/** 首页卡片背景：只给视口附近的卡片真正挂 --wb-card-bg，其余等滚近再挂。
+ *  过去直接写进 HTML 的 style，20 张卡片的 CSS 背景图会一次性全部请求。 */
+let feedBgObserver = null;
+
+function applyFeedCardBg(card) {
+    const bg = card?.dataset.wbBg;
+    if (!bg || card.classList.contains('has-card-bg')) return;
+    card.style.setProperty('--wb-card-bg', `url('${bg}')`);
+    card.classList.add('has-card-bg');
+    delete card.dataset.wbBg;
+}
+
+function setupFeedCardBgs() {
+    feedBgObserver?.disconnect();
+    feedBgObserver = null;
+    const root = app();
+    const pending = [];
+    const rootRect = root?.getBoundingClientRect();
+    const rootVisible = Boolean(rootRect && rootRect.width > 0 && rootRect.height > 0);
+    for (const card of root?.querySelectorAll('.wb-card[data-wb-bg]') || []) {
+        const rect = card.getBoundingClientRect();
+        if (rootVisible && rect.bottom >= -600 && rect.top <= window.innerHeight + 600) applyFeedCardBg(card);
+        else pending.push(card);
+    }
+    if (!pending.length) return;
+    if (typeof IntersectionObserver !== 'function') {
+        pending.forEach(applyFeedCardBg);
+        return;
+    }
+    feedBgObserver = new IntersectionObserver(entries => {
+        if (state.view !== 'feed') return;
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            applyFeedCardBg(entry.target);
+            feedBgObserver?.unobserve(entry.target);
+        }
+    }, { root: null, rootMargin: '600px 0px' });
+    for (const card of pending) feedBgObserver.observe(card);
 }
 
 function setView(view) {
@@ -3780,7 +3821,13 @@ function setView(view) {
     if (view === 'feed') persistUiPage('feed');
     const root = app();
     if (root) root.innerHTML = (RENDER[view] || RENDER.feed)();
-    if (view === 'feed') void refresh();
+    if (view === 'feed') {
+        setupFeedCardBgs();
+        void refresh();
+    } else {
+        feedBgObserver?.disconnect();
+        feedBgObserver = null;
+    }
 }
 
 let openingChat = null;
@@ -4164,6 +4211,10 @@ function syncInputbar(messageCount = null) {
 
 /** 展开态输入框高度：1 行起，最多 10 行，再多内部滚动 */
 let composerFitRaf = 0;
+let composerMetrics = null;
+let composerLastLen = null;
+let composerLastNewlines = null;
+
 function scheduleComposerFit() {
     if (composerFitRaf) return;
     composerFitRaf = requestAnimationFrame(() => {
@@ -4172,32 +4223,66 @@ function scheduleComposerFit() {
     });
 }
 
-function fitComposer() {
-    const ta = document.getElementById('send_textarea');
-    if (!ta || !document.body.classList.contains('wb-composer-open')) return;
+function measureComposerMetrics(ta) {
     const cs = getComputedStyle(ta);
     const lh = parseFloat(cs.lineHeight) || 19;
     const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
-    const min = Math.ceil(lh + pad + border);
-    const max = Math.ceil(lh * 10 + pad + border);
-    ta.style.setProperty('--wb-ta-h', '0px');
-    const content = Math.ceil(ta.scrollHeight + border);
-    ta.style.setProperty('--wb-ta-h', `${Math.max(min, Math.min(max, content))}px`);
+    return {
+        border,
+        min: Math.ceil(lh + pad + border),
+        max: Math.ceil(lh * 10 + pad + border),
+    };
+}
+
+function fitComposer(force = false) {
+    const ta = document.getElementById('send_textarea');
+    if (!ta || !document.body.classList.contains('wb-composer-open')) return;
+    const metrics = composerMetrics || (composerMetrics = measureComposerMetrics(ta));
+    const raw = String(ta.value ?? '');
+    const newlines = raw.split('\n').length - 1;
+    const current = parseFloat(ta.style.getPropertyValue('--wb-ta-h')) || 0;
+    const shrank = composerLastLen !== null
+        && (raw.length < composerLastLen || newlines < (composerLastNewlines ?? 0));
+    // 到 10 行封顶后，继续打字/粘贴只会内部滚动，不用再量高度
+    if (!force && !shrank && current >= metrics.max) {
+        composerLastLen = raw.length;
+        composerLastNewlines = newlines;
+        return;
+    }
+    // 只有打开、第一次、或内容变短时才归零重测；平时增长直接看 scrollHeight
+    if (force || shrank || current < metrics.min) ta.style.setProperty('--wb-ta-h', '0px');
+    const content = Math.ceil(ta.scrollHeight + metrics.border);
+    const next = Math.max(metrics.min, Math.min(metrics.max, content));
+    if (ta.style.getPropertyValue('--wb-ta-h') !== `${next}px`) {
+        ta.style.setProperty('--wb-ta-h', `${next}px`);
+    }
+    composerLastLen = raw.length;
+    composerLastNewlines = newlines;
 }
 
 /** 点底部评论栏 → 打开评论区（原生 #send_form 变成底部弹层） */
 function openComposer() {
     document.body.classList.add('wb-composer-open');
     syncPlaceholder();
+    composerMetrics = null;
+    composerLastLen = null;
+    composerLastNewlines = null;
     setTimeout(() => {
         document.getElementById('send_textarea')?.focus();
-        fitComposer();
+        fitComposer(true);
     }, 80);
 }
 
 function closeComposer() {
     document.body.classList.remove('wb-composer-open');
+    if (composerFitRaf) {
+        cancelAnimationFrame(composerFitRaf);
+        composerFitRaf = 0;
+    }
+    composerMetrics = null;
+    composerLastLen = null;
+    composerLastNewlines = null;
     const ta = document.getElementById('send_textarea');
     if (ta) {
         ta.style.removeProperty('--wb-ta-h');
@@ -5094,7 +5179,7 @@ function syncChatbar() {
     const title = c.chatId ? prettyName(c.chatId) : (group?.name || char?.name || '对话');
     const titleEl = bar.querySelector('.wb-chat-title');
     if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
-    const count = document.querySelectorAll('#chat .mes').length;
+    const count = Array.isArray(c.chat) ? c.chat.length : document.querySelectorAll('#chat .mes').length;
     const page = chatPageStore();
     const stats = bar.querySelectorAll('.wb-chat-stats b');
     const reads = formatStat(page?.reads || 0);
@@ -5256,8 +5341,8 @@ function decorateMessages() {
         foot.innerHTML = chatFootHtml(decoRe, swipes, like);
         block.appendChild(foot);
     }
-    // 老楼层没有 token 数的话用原生分词器补算（异步，算完再刷新一次）
-    void ensureTokenCounts();
+    // 只给本次新装饰的楼层补 token 数；不再每次新消息都扫全部楼层
+    ensureTokenCounts(fresh);
 }
 
 /** 赞数：优先用酒馆存的 message.extra.token_count；没有就看楼层里的 .tokenCounterDisplay。
@@ -5274,35 +5359,94 @@ function tokenLikeOf(mes, message, tokenEnabled = null) {
 }
 
 /** 有些楼层是「token 计数没开时生成的」，extra.token_count 是空的 —— 用酒馆自己的分词器补算一次 */
-const tokenPending = new Set();
+const TOKEN_BATCH_SIZE = 4;
+const tokenQueued = new WeakSet();
+const tokenPriority = [];
+const tokenQueue = [];
+let tokenQueueHead = 0;
+let tokenPumpRunning = false;
 
-async function ensureTokenCounts() {
+/** 只收本次新装饰的楼层；新来的优先，初始长对话从最新楼层往旧处理。
+ *  分批放进空闲时间算，算完只刷新那一层底栏，不阻塞输入/滚动。 */
+function ensureTokenCounts(freshNodes) {
     if (!ctx().powerUserSettings?.message_token_count_enabled) return;
-    const c = ctx();
-    let changed = false;
-    for (const mes of document.querySelectorAll('#chat .mes[data-wb]')) {
+    const fresh = freshNodes ? [...freshNodes] : [];
+    for (let i = fresh.length - 1; i >= 0; i -= 1) {
+        const mes = fresh[i];
+        if (!(mes instanceof Element) || mes.classList.contains('wb-system') || tokenQueued.has(mes)) continue;
         const mesid = Number(mes.getAttribute('mesid'));
-        const message = c.chat?.[mesid];
-        if (!message) continue;
-        if (Number(message.extra?.token_count) > 0) continue;
-        const raw = String(message.mes || '');
-        if (!raw) continue;
-        const key = `${mesid}:${raw.length}`;
-        if (tokenPending.has(key)) continue;
-        tokenPending.add(key);
-        try {
-            const count = await getTokenCountAsync(raw, 0);
-            if (count > 0) {
-                if (!message.extra || typeof message.extra !== 'object') message.extra = {};
-                message.extra.token_count = count;
-                const node = mes.querySelector('.tokenCounterDisplay');
-                if (node) node.textContent = `${count}t`;
-                changed = true;
-            }
-        } catch { /* 分词失败就不显示 */ }
-        tokenPending.delete(key);
+        const message = ctx().chat?.[mesid];
+        if (!message || Number(message.extra?.token_count) > 0) continue;
+        if (!String(message.mes || '').length) continue;
+        tokenQueued.add(mes);
+        if (tokenPumpRunning || tokenQueueHead < tokenQueue.length) tokenPriority.push(mes);
+        else tokenQueue.push(mes);
     }
-    if (changed) syncFootCounts();
+    if (tokenPriority.length || tokenQueueHead < tokenQueue.length) void pumpTokenCounts();
+}
+
+function clearTokenQueue() {
+    for (const mes of tokenPriority) tokenQueued.delete(mes);
+    for (let i = tokenQueueHead; i < tokenQueue.length; i += 1) tokenQueued.delete(tokenQueue[i]);
+    tokenPriority.length = 0;
+    tokenQueue.length = 0;
+    tokenQueueHead = 0;
+}
+
+async function pumpTokenCounts() {
+    if (tokenPumpRunning) return;
+    tokenPumpRunning = true;
+    try {
+        while (tokenPriority.length || tokenQueueHead < tokenQueue.length) {
+            if (!ctx().powerUserSettings?.message_token_count_enabled
+                || !document.body.classList.contains('wb-chat')) {
+                clearTokenQueue();
+                break;
+            }
+            const batch = [];
+            while (batch.length < TOKEN_BATCH_SIZE) {
+                const mes = tokenPriority.length
+                    ? tokenPriority.shift()
+                    : (tokenQueueHead < tokenQueue.length ? tokenQueue[tokenQueueHead++] : null);
+                if (!mes) break;
+                tokenQueued.delete(mes);
+                if (!mes.isConnected || mes.classList.contains('wb-system')) continue;
+                const mesid = Number(mes.getAttribute('mesid'));
+                const message = ctx().chat?.[mesid];
+                if (!message || Number(message.extra?.token_count) > 0) continue;
+                if (!String(message.mes || '').length) continue;
+                batch.push({ mes, mesid });
+            }
+            if (tokenQueueHead >= tokenQueue.length) {
+                tokenQueue.length = 0;
+                tokenQueueHead = 0;
+            }
+            for (const { mes, mesid } of batch) {
+                if (!mes.isConnected) continue;
+                const message = ctx().chat?.[mesid];
+                if (!message || Number(message.extra?.token_count) > 0) continue;
+                const raw = String(message.mes || '');
+                if (!raw) continue;
+                try {
+                    const count = await getTokenCountAsync(raw, 0);
+                    if (count > 0) {
+                        if (!message.extra || typeof message.extra !== 'object') message.extra = {};
+                        message.extra.token_count = count;
+                        const node = mes.querySelector('.tokenCounterDisplay');
+                        if (node) node.textContent = `${count}t`;
+                        syncFootCounts([mes]);
+                    }
+                } catch { /* 分词失败就不显示 */ }
+            }
+            await new Promise(resolve => {
+                if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 200 });
+                else setTimeout(resolve, 0);
+            });
+        }
+    } finally {
+        tokenPumpRunning = false;
+        if (tokenPriority.length || tokenQueueHead < tokenQueue.length) void pumpTokenCounts();
+    }
 }
 
 let cardBgKey = '';
@@ -5337,10 +5481,11 @@ function syncCardBgs(force = false) {
 }
 
 /** 底部三个数字会变（新版本 / token 数 / 转发数）：只重画那一行，不动整张卡 */
-function syncFootCounts() {
+function syncFootCounts(mesNodes = null) {
     const c = ctx();
     const tokenEnabled = Boolean(c.powerUserSettings?.message_token_count_enabled);
-    for (const mes of document.querySelectorAll('#chat .mes[data-wb]')) {
+    const nodes = mesNodes ?? document.querySelectorAll('#chat .mes[data-wb]');
+    for (const mes of nodes) {
         const foot = mes.querySelector('.wb-card-foot');
         if (!foot) continue;
         const mesid = Number(mes.getAttribute('mesid'));
@@ -5748,7 +5893,8 @@ function switchVersion(mesid, index) {
     });
     try { saveChatConditional(); } catch { /* 忽略 */ }
     // 版本数变了，底部的评论数要跟着改
-    syncFootCounts();
+    const changedMes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
+    if (changedMes) syncFootCounts([changedMes]);
 }
 
 /** 左右翻：优先用原生 swipe 按钮（只对最后一楼有效），老楼层自己切 */
@@ -5768,8 +5914,12 @@ function stepVersion(mes, dir) {
         // 最后一楼再往右 = 生成新版本（重 roll）
         mes.querySelector('.swipe_right')?.click();
         // 生成要等模型回来，稍后再同步一次数字
-        setTimeout(syncFootCounts, 1200);
-        setTimeout(syncFootCounts, 3000);
+        const syncLastFoot = () => {
+            const last = document.querySelector('#chat .mes:last-child');
+            if (last) syncFootCounts([last]);
+        };
+        setTimeout(syncLastFoot, 1200);
+        setTimeout(syncLastFoot, 3000);
         return;
     }
     if (dir === 'prev' && current <= 0) {
@@ -5795,7 +5945,7 @@ function bindChatActions() {
         if (reasoningToggle) {
             event.stopPropagation();
             const rDetails = reasoningToggle.closest('.mes')?.querySelector('.mes_reasoning_details');
-            if (rDetails?.dataset.hasContent === 'true') rDetails.open = !rDetails.open;
+            if (rDetails) rDetails.open = !rDetails.open;
             return;
         }
         // 自绘的收起/复制/编辑：只在原生 details 的展开状态和内容上操作
@@ -6168,7 +6318,21 @@ function mount() {
         }
     });
 
-    // 用户/角色列表的搜索：只重画行，别整页重绘（否则输入框会失焦）
+    // 用户/角色列表的搜索：只重画行（别整页重绘），并把一帧内的多个 input 合并成一次重画
+    let listSearchRaf = 0;
+    let pendingListSearch = '';
+    const flushListSearch = () => {
+        listSearchRaf = 0;
+        const kind = pendingListSearch;
+        pendingListSearch = '';
+        if (kind === 'people') refreshPeopleRows();
+        else if (kind === 'chars') refreshCharRows();
+    };
+    const scheduleListSearch = kind => {
+        pendingListSearch = kind;
+        if (listSearchRaf) return;
+        listSearchRaf = requestAnimationFrame(flushListSearch);
+    };
     root.addEventListener('input', event => {
         if (restoringUi) {
             cancelUiRestore();
@@ -6177,13 +6341,13 @@ function mount() {
         const peopleInput = event.target.closest('[data-people-search]');
         if (peopleInput) {
             peopleStore().query = peopleInput.value;
-            refreshPeopleRows();
+            scheduleListSearch('people');
             return;
         }
         const charInput = event.target.closest('[data-char-search]');
         if (charInput) {
             charListStore().query = charInput.value;
-            refreshCharRows();
+            scheduleListSearch('chars');
         }
     });
 
@@ -6564,29 +6728,15 @@ function wireEvents() {
         if (event.target instanceof HTMLTextAreaElement && event.target.id === 'send_textarea') scheduleComposerFit();
     }, true);
 
-    // 评论区：点发送 / 按回车发出去（输入框被清空）后自动收起
-    document.addEventListener('click', event => {
-        if (event.target instanceof Element && event.target.closest('#send_but')) {
-            setTimeout(() => {
-                const ta = document.getElementById('send_textarea');
-                if (!ta || !ta.value.trim()) closeComposer();
-            }, 350);
-        }
-    }, true);
+    // 发送后不再自动收起评论区：收起输入框会让软键盘和聊天高度一起跳，正好撞上生成开始。
+    // 收起改为明确的用户动作：点聊天内容/空白处或按 Esc。
     document.addEventListener('keydown', event => {
-        if (event.target instanceof HTMLTextAreaElement && event.target.id === 'send_textarea'
-            && event.key === 'Enter' && !event.shiftKey) {
-            setTimeout(() => {
-                const ta = document.getElementById('send_textarea');
-                if (!ta || !ta.value.trim()) closeComposer();
-            }, 350);
-        }
         if (event.key === 'Escape' && document.body.classList.contains('wb-composer-open')) closeComposer();
     }, true);
-    // 点聊天内容空白处也收起评论区
+    // 点聊天内容或空白处都收起评论区（不只消息卡片，消息之间的空隙也算）
     document.addEventListener('pointerdown', event => {
         if (!document.body.classList.contains('wb-composer-open')) return;
-        if (event.target instanceof Element && event.target.closest('#chat .mes')) closeComposer();
+        if (event.target instanceof Element && event.target.closest('#chat')) closeComposer();
     }, { capture: true, passive: true });
     window.matchMedia(MOBILE_MQ).addEventListener('change', () => updateMode());
 

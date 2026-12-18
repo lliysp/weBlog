@@ -1624,18 +1624,11 @@
         display: none !important;
     }
 
-    /* 热门只在原生认为这层有思考内容时出现；展开时点亮 */
-    body.wb-chat #chat .mes .wb-hot {
-        display: none !important;
-    }
+    /* 热门常驻在非用户楼层上（对齐 srBook 的「作者」入口，不再等 reasoning 回传才出现）；
+       点得早时允许先把原生 details 置为 open，等内容回传后自动露出来。
+       高亮和操作按钮只在该楼层真的进入 reasoning 状态后出现，避免没有思考时冒出空工具条。 */
 
-    /* 用 ST 自己打在 .mes 上的 reasoning 类（隐藏推理 state=hidden 时排除），
-       不再用逐楼层的 :has；后者在流式更新正文时会被反复重新匹配。 */
-    body.wb-chat #chat .mes.reasoning:not([data-reasoning-state="hidden"]) .wb-hot {
-        display: inline-flex !important;
-    }
-
-    body.wb-chat #chat .mes.wb-reasoning-open .wb-hot {
+    body.wb-chat #chat .mes.reasoning.wb-reasoning-open .wb-hot {
         background: #fff3d6;
     }
 
@@ -1647,7 +1640,7 @@
         flex-wrap: nowrap;
     }
 
-    body.wb-chat #chat .mes.wb-reasoning-open .wb-reasoning-tools {
+    body.wb-chat #chat .mes.reasoning:not([data-reasoning-state="hidden"]).wb-reasoning-open .wb-reasoning-tools {
         display: flex;
     }
 
