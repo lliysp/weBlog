@@ -1282,9 +1282,27 @@
 
     /* 长按进入编辑时，保存/取消那一排要露出来（原生会自己加 display:flex 内联样式，
        别被上面的隐藏规则压掉） */
-    /* 长文本编辑时原生编辑框会随内容一直长高（field-sizing: content），
-       输入时浏览器把光标滚到屏幕底部，按钮排跟在编辑框下面就被顶出视口。
-       编辑框改成固定高度、内部滚动，按钮排留在下面不会消失。 */
+    /* 编辑态：原生按钮排仍在 .ch_name 里，不搬节点。只放行按钮排、把它排在编辑框上面，
+       不依赖 JS 滚动；短消息编辑框恢复内容自适应，长文本才由下面的 max-height 封顶并内部滚动。 */
+    body.wb-chat #chat .mes.wb-editing .ch_name {
+        display: flex !important;
+        align-items: center;
+        width: 100% !important;
+        height: auto !important;
+        min-height: 0 !important;
+        box-sizing: border-box;
+        margin: 0 0 8px !important;
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+
+    body.wb-chat #chat .mes.wb-editing .ch_name > :not(.mes_edit_buttons) {
+        display: none !important;
+    }
+
     body.wb-chat #chat .mes.wb-editing .mes_edit_buttons {
         display: flex !important;
         align-items: center;
@@ -1293,7 +1311,8 @@
         gap: 10px;
         width: 100% !important;
         box-sizing: border-box;
-        margin-top: 10px;
+        margin-top: 0;
+        margin-bottom: 0;
         padding: 2px 0;
     }
 
@@ -1346,10 +1365,10 @@
     body.wb #chat .mes .mes_text_edit {
         display: block;
         width: 100% !important;
-        min-height: 96px;
-        height: clamp(96px, calc(var(--wb-vh, 100dvh) * .3), 300px) !important;
-        max-height: none !important;
-        field-sizing: fixed !important;
+        min-height: 44px !important;
+        max-height: clamp(96px, calc(var(--wb-vh, 100dvh) * .3), 300px) !important;
+        field-sizing: content !important;
+        overflow-y: auto !important;
         box-sizing: border-box;
         padding: 12px 14px !important;
         border: 0 !important;

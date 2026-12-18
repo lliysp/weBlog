@@ -102,7 +102,6 @@ function updateViewportHeight() {
         if (height > 0 && height !== lastViewportHeight) {
             lastViewportHeight = height;
             document.body.style.setProperty('--wb-vh', `${height}px`);
-            ensureEditRowVisible();
         }
     });
 }
@@ -5501,41 +5500,76 @@ function syncFootCounts(mesNodes = null) {
     }
 }
 
-/** 进入原生编辑：点那颗铅笔，ST 会把正文换成编辑框并露出图标按钮
- *  原生那排按钮挂在 .ch_name 里，而 .ch_name 被我们整行藏了 —— 进编辑后把它挪到编辑框下面 */
+/** 编辑态只跟着原生编辑框自身走：不管入口是赞/菜单/三击/插件直接点 .mes_edit，
+ *  只要 #curEditTextarea 出现就给所在楼层加 wb-editing；不搬按钮排，也不靠 JS 滚视口。 */
+let editSyncRaf = 0;
+let editWatchMes = null;
+let editWatchObserver = null;
+let editOpenDeadline = 0;
+
+function disconnectEditWatch() {
+    editWatchObserver?.disconnect();
+    editWatchObserver = null;
+    editWatchMes = null;
+    editOpenDeadline = 0;
+}
+
+function scheduleEditModeSync() {
+    if (editSyncRaf) return;
+    editSyncRaf = requestAnimationFrame(() => {
+        editSyncRaf = 0;
+        syncEditMode();
+    });
+}
+
+/** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类 */
+function watchEditTarget(mes) {
+    if (!(mes instanceof Element)) return;
+    if (editWatchMes !== mes) {
+        editWatchObserver?.disconnect();
+        editWatchMes = mes;
+        editWatchObserver = new MutationObserver(scheduleEditModeSync);
+        editWatchObserver.observe(mes, { childList: true, subtree: true });
+    }
+    editOpenDeadline = Date.now() + 1500;
+    scheduleEditModeSync();
+    // 若这次点击最终没有打开编辑框（比如正在删除模式/没有权限），到点后把空 watcher 收掉
+    setTimeout(scheduleEditModeSync, 1600);
+}
+
+function syncEditMode() {
+    const editor = document.querySelector('#chat #curEditTextarea');
+    const editMes = editor?.closest('.mes') || null;
+    for (const mes of document.querySelectorAll('#chat .mes.wb-editing')) {
+        if (mes !== editMes) mes.classList.remove('wb-editing');
+    }
+    if (!editMes) {
+        // 点完 .mes_edit 后 ST 可能还要等上一楼提交完才插编辑框；先保留 watcher，别提前清掉
+        if (editOpenDeadline && Date.now() < editOpenDeadline && editWatchMes?.isConnected) return;
+        disconnectEditWatch();
+        return;
+    }
+    // 正在从一个已编辑楼层切到另一个：保留新目标的 watcher，等新编辑框真正出现
+    if (editWatchMes && editWatchMes !== editMes && editOpenDeadline && Date.now() < editOpenDeadline) return;
+    editOpenDeadline = 0;
+    if (editWatchMes !== editMes) {
+        editWatchObserver?.disconnect();
+        editWatchMes = editMes;
+        editWatchObserver = new MutationObserver(scheduleEditModeSync);
+        editWatchObserver.observe(editMes, { childList: true, subtree: true });
+    }
+    if (!editMes.classList.contains('wb-editing')) editMes.classList.add('wb-editing');
+}
+
+/** 进入原生编辑：只负责点那颗铅笔；按钮排继续留在原生 .ch_name 里由 CSS 放到编辑框上方 */
 function editMessage(mes) {
     const edit = mes?.querySelector('.mes_edit');
     if (!edit) {
         toast('这条消息不能编辑');
         return;
     }
+    watchEditTarget(mes);
     edit.click();
-    mes.classList.add('wb-editing');
-    setTimeout(() => {
-        const row = mes.querySelector('.mes_edit_buttons');
-        const area = document.querySelector('#curEditTextarea') || mes.querySelector('textarea');
-        if (!row || !area) return;
-        if (row.parentElement !== area.parentElement || row.previousElementSibling !== area) {
-            area.insertAdjacentElement('afterend', row);
-        }
-        ensureEditRowVisible();
-    }, 80);
-}
-
-/** 编辑态把按钮排滚进视口（ST 对最后一楼会保留原滚动位置；长文本/键盘弹出后按钮容易被顶到下面） */
-function ensureEditRowVisible() {
-    const chat = document.getElementById('chat');
-    const row = chat?.querySelector('.mes.wb-editing .mes_edit_buttons');
-    if (!chat || !row) return;
-    const rowRect = row.getBoundingClientRect();
-    const chatRect = chat.getBoundingClientRect();
-    const chatbarBottom = document.getElementById('wb-chatbar')?.getBoundingClientRect().bottom || 0;
-    const inputTop = document.getElementById('wb-inputbar')?.getBoundingClientRect().top || chatRect.bottom;
-    const top = Math.max(chatRect.top, chatbarBottom) + 8;
-    const bottom = Math.min(chatRect.bottom, inputTop) - 8;
-    if (bottom <= top) return;
-    if (rowRect.bottom > bottom) chat.scrollTop += rowRect.bottom - bottom;
-    else if (rowRect.top < top) chat.scrollTop -= top - rowRect.top;
 }
 
 // ---------------------------------------------------------------- 图片大图预览
@@ -5966,21 +6000,6 @@ function bindChatActions() {
             }
             return;
         }
-        // 编辑完成/取消：把「编辑中」标记去掉，底部那行回来
-        const editingMes = event.target.closest('.mes')?.classList.contains('wb-editing') ? event.target.closest('.mes') : null;
-        if (editingMes && event.target.closest('.mes_edit_done, .mes_edit_cancel')) {
-            // 我们的按钮排是临时挪到 .mes_text 里的；ST 的取消/完成会 empty 掉 .mes_text，
-            // 不先搬回去的话按钮排会被一起删掉，这条消息之后再也进不了编辑。
-            const row = editingMes.querySelector('.mes_edit_buttons');
-            const chName = editingMes.querySelector('.mes_block > .ch_name');
-            if (row && row.closest('.mes_text')) {
-                const block = chName?.parentElement || editingMes.querySelector('.mes_block');
-                if (block) {
-                    block.insertBefore(row, chName ? chName.nextSibling : block.firstChild);
-                }
-            }
-            editingMes.classList.remove('wb-editing');
-        }
         const ver = event.target.closest('[data-wbver]');
         if (ver) {
             stepVersion(ver.closest('.mes'), ver.dataset.wbver);
@@ -6045,6 +6064,7 @@ function updateChat() {
     bindChatActions();
     applyPageDeco();
     decorateMessages();
+    scheduleEditModeSync();
     // 没有新楼层时 decorateMessages 会早退；token 开关只在真的变了时才需要全量重算脚注数字
     const tokenEnabled = Boolean(ctx().powerUserSettings?.message_token_count_enabled);
     if (footTokenFlag !== tokenEnabled) {
@@ -6656,11 +6676,56 @@ function wireEvents() {
         c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => updateMode());
     } catch { /* 事件不可用就只靠观察器 */ }
 
+    // 原生 token 数在生成结束/切 swipe/编辑后才写回；脚注是我们的快照，要在这些事件后只刷新那一楼
+    const refreshFootForMessage = payload => {
+        if (!document.body.classList.contains('wb-chat')) return;
+        const rawId = payload && typeof payload === 'object' ? (payload.messageId ?? payload.mesId) : payload;
+        const mesid = Number(rawId);
+        if (!Number.isInteger(mesid)) return;
+        const mes = document.querySelector(`#chat .mes[mesid="${mesid}"]`);
+        if (mes) syncFootCounts([mes]);
+    };
+    try {
+        const es = c.eventSource;
+        const types = c.eventTypes || c.event_types || {};
+        for (const key of ['MESSAGE_RECEIVED', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'MESSAGE_EDITED']) {
+            if (types[key]) es.on(types[key], refreshFootForMessage);
+        }
+    } catch { /* 事件不可用就维持原来的按需刷新 */ }
+
     // 思考链展开状态跟原生 details 的 toggle 事件同步（不再用 :has 每轮样式失效都重算）
     document.addEventListener('toggle', event => {
         const details = event.target;
         if (!(details instanceof Element) || !details.classList.contains('mes_reasoning_details')) return;
         details.closest('.mes')?.classList.toggle('wb-reasoning-open', details.open);
+    }, true);
+
+    // 编辑态统一跟原生编辑框走：三击/原生/插件直接点 .mes_edit 时先挂 watcher；
+    // 若某个入口没经过按钮点击（例如斜杠命令）而是直接插编辑框，focusin 时也会补上状态。
+    document.addEventListener('click', event => {
+        if (!(event.target instanceof Element)) return;
+        const editBtn = event.target.closest('#chat .mes_edit');
+        if (editBtn) watchEditTarget(editBtn.closest('.mes'));
+    }, true);
+    document.addEventListener('focusin', event => {
+        const editor = event.target;
+        if (editor instanceof Element && editor.id === 'curEditTextarea') {
+            const mes = editor.closest('.mes');
+            if (mes) watchEditTarget(mes);
+        }
+    }, true);
+    // 真机第一次 tap 落在 textarea 上偶尔不会留下焦点：直接点击输入框时若仍未聚焦就补一次；
+    // 这是用户手势，柏宝箱会按“直接聚焦意图”放行，不会绕过它禁止自动弹出的设置。
+    document.addEventListener('click', event => {
+        const target = event.target;
+        if (!(target instanceof HTMLTextAreaElement)) return;
+        if (target.id !== 'send_textarea' && target.id !== 'curEditTextarea') return;
+        if (document.activeElement === target) return;
+        try {
+            target.focus({ preventScroll: true });
+        } catch {
+            target.focus();
+        }
     }, true);
 
     // 用户在「用户设置 · 主题颜色」里改颜色时，ST 会写 html 的 style，这里跟着刷新正文颜色
