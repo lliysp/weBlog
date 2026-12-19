@@ -1398,6 +1398,11 @@
         contain-intrinsic-size: auto 180px;
     }
 
+    /* 编辑态底部多留出滚动余量：哪怕在最后一楼，也能把它提前抬到键盘上方，不用等键盘弹出后再追着滚 */
+    body.wb-chat.wb-editing-floor #chat {
+        padding-bottom: max(calc(56px + env(safe-area-inset-bottom, 0px)), calc(var(--wb-vh, 100dvh) * .7)) !important;
+    }
+
     body.wb-chat #chat .mes .mes_block {
         padding: 0 !important;
         /* ST 给 .mes_block 设了 overflow-x:hidden / overflow-y:clip，
