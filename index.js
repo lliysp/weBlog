@@ -3256,30 +3256,14 @@ function pickImageFile() {
         const finish = file => {
             if (settled) return;
             settled = true;
-            clearTimeout(focusTimer);
-            window.removeEventListener('blur', onBlur);
-            window.removeEventListener('focus', onFocus);
             input.remove();
             resolve(file);
         };
         input.addEventListener('change', () => finish(input.files?.[0] || null));
-        // 取消文件选择时现代浏览器会发 cancel
+        // 取消只认 input 自己的 cancel 事件。不能再监听 window blur/focus 延时兜底：
+        // 安卓上打开/返回选图器时 focus 的时机和 change 不固定，用户在图库挑图超过延时
+        // 就会被提前当成取消并移除 input，表现就是所有上传入口都「选了图没反应」。
         input.addEventListener('cancel', () => finish(null));
-        // 旧内核没有 cancel：只有确实因打开选择器失焦、再回到页面且迟迟没有 change 才兜底。
-        // 不能无条件监听 focus + 400ms：部分手机刚点上传就会派发 focus/控件回填很慢，
-        // 会被当成取消并移除 input，表现就是「选了图但没上传」。
-        let blurred = false;
-        let focusTimer = 0;
-        const onBlur = () => { blurred = true; };
-        const onFocus = () => {
-            if (!blurred) return;
-            clearTimeout(focusTimer);
-            focusTimer = setTimeout(() => {
-                if (!settled && !input.files?.length) finish(null);
-            }, 1800);
-        };
-        window.addEventListener('blur', onBlur);
-        window.addEventListener('focus', onFocus);
         input.click();
     });
 }
