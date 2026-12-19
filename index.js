@@ -3270,13 +3270,13 @@ function pickImageFile() {
 
 async function uploadImage(file) {
     if (!(file instanceof Blob)) throw new Error('没有拿到图片文件');
-    const url = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(file);
     try {
         const image = await new Promise((resolve, reject) => {
             const img = new Image();
             img.onload = () => resolve(img);
             img.onerror = () => reject(new Error('图片解码失败'));
-            img.src = url;
+            img.src = objectUrl;
         });
         const max = 720;
         const scale = Math.min(1, max / Math.max(image.width, image.height));
@@ -3290,15 +3290,15 @@ async function uploadImage(file) {
         const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const c = ctx();
         const char = (c.characters ?? [])[c.characterId];
-        const url = await saveBase64AsFile(base64, char?.name || 'weBlog', name, 'webp');
-        if (!url) throw new Error('服务器没有返回图片地址');
+        const savedUrl = await saveBase64AsFile(base64, char?.name || 'weBlog', name, 'webp');
+        if (!savedUrl) throw new Error('服务器没有返回图片地址');
         // 回收登记只是附带功能，绝不能让它的异常反过来把已经上传成功的图片报成失败。
-        try { registerUploadedImage(url); } catch (error) {
+        try { registerUploadedImage(savedUrl); } catch (error) {
             console.warn('[WB] 登记已上传图片失败（文件已保存）', error);
         }
-        return url;
+        return savedUrl;
     } finally {
-        URL.revokeObjectURL(url);
+        URL.revokeObjectURL(objectUrl);
     }
 }
 
