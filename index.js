@@ -652,7 +652,7 @@ function openCharDecor(avatar, label = '') {
                 toast(action === 'cardbgdel' ? '已删除' : '已更新');
             } catch (error) {
                 console.warn('[WB] 卡片背景上传失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -682,7 +682,7 @@ function openCharDecor(avatar, label = '') {
                 toast(action === 'framedel' ? '已删除' : '已更新');
             } catch (error) {
                 console.warn('[WB] 头像框上传失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -1095,7 +1095,7 @@ function openProfileDecor() {
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 背景上传失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -1123,7 +1123,7 @@ function openProfileDecor() {
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 页面背景上传失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -3269,12 +3269,13 @@ function pickImageFile() {
 }
 
 async function uploadImage(file) {
+    if (!(file instanceof Blob)) throw new Error('没有拿到图片文件');
     const url = URL.createObjectURL(file);
     try {
         const image = await new Promise((resolve, reject) => {
             const img = new Image();
             img.onload = () => resolve(img);
-            img.onerror = reject;
+            img.onerror = () => reject(new Error('图片解码失败'));
             img.src = url;
         });
         const max = 720;
@@ -3283,16 +3284,28 @@ async function uploadImage(file) {
         canvas.width = Math.max(1, Math.round(image.width * scale));
         canvas.height = Math.max(1, Math.round(image.height * scale));
         canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        const base64 = canvas.toDataURL('image/webp', 0.82).split(',')[1];
+        const dataUrl = canvas.toDataURL('image/webp', 0.82);
+        const base64 = dataUrl.split(',')[1];
+        if (!base64) throw new Error('图片转码失败');
         const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const c = ctx();
         const char = (c.characters ?? [])[c.characterId];
         const url = await saveBase64AsFile(base64, char?.name || 'weBlog', name, 'webp');
-        registerUploadedImage(url);
+        if (!url) throw new Error('服务器没有返回图片地址');
+        // 回收登记只是附带功能，绝不能让它的异常反过来把已经上传成功的图片报成失败。
+        try { registerUploadedImage(url); } catch (error) {
+            console.warn('[WB] 登记已上传图片失败（文件已保存）', error);
+        }
         return url;
     } finally {
         URL.revokeObjectURL(url);
     }
+}
+
+/** 上传失败时把具体阶段/服务端原因带出来，避免所有异常都只显示泛泛的「上传失败」 */
+function uploadFailMessage(error) {
+    const text = String(error?.message || error || '').replace(/\s+/g, ' ').trim();
+    return text ? `上传失败：${text.slice(0, 80)}` : '上传失败';
 }
 
 // ---------------------------------------------------------------- 上传图片回收
@@ -3329,10 +3342,8 @@ function registerUploadedImage(url) {
     }
     const changed = !store.uploadedImages[url];
     store.uploadedImages[url] = Date.now();
-    // 新上传的文件先按「待核对」处理：落盘/入内存后若仍有引用，核对时会自动移出回收站；
-    // 若保存失败或调用方没用上，就由回收流程清掉，避免产生新的孤儿文件。
-    // 新文件先按疑似孤儿登记；会话级图片可能在核对前就切走，所以默认也带全聊天扫描，避免误删刚上传的图
-    queueDeletedImages(url, { trusted: true, scanChats: true });
+    // 只登记「这是 weBlog 自己上传的」，不要一上传就放进孤儿回收队列。
+    // 正常使用中的新图不应被后台清理扫描碰到；保存失败/删除时由调用方明确 queueDeletedImages(url)。
     if (changed) {
         try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
     }
@@ -4361,7 +4372,7 @@ function openDecor(options) {
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 卡片背景上传失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -4403,7 +4414,7 @@ function openDecor(options) {
                 toast('已添加');
             } catch (error) {
                 console.warn('[WB] 图片上传失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -5831,7 +5842,7 @@ async function chooseLookTopbg() {
         toast(saved ? '已保存' : '保存失败');
     } catch (error) {
         console.warn('[WB] 上传全局顶栏背景失败', error);
-        toast('上传失败');
+        toast(uploadFailMessage(error));
     }
 }
 
@@ -5933,7 +5944,7 @@ function openPageDecor() {
                 }
             } catch (error) {
                 console.warn('[WB] 上传背景失败', error);
-                toast('上传失败');
+                toast(uploadFailMessage(error));
             } finally {
                 busy = false;
             }
@@ -6285,6 +6296,8 @@ let editWatchObserver = null;
 let editOpenDeadline = 0;
 let editScrollAnchor = null;
 let editAutoFocusMes = null;
+let editFocusDeadline = 0;
+let editRenderedMes = null;
 
 function disconnectEditWatch() {
     editWatchObserver?.disconnect();
@@ -6360,8 +6373,8 @@ function focusEditEditorNow(editor) {
 
 function revealEditFloor() {
     const chat = document.getElementById('chat');
-    const editor = chat?.querySelector('.mes.wb-editing #curEditTextarea');
-    if (!chat || !editor || document.activeElement !== editor) return;
+    const editor = document.getElementById('curEditTextarea');
+    if (!chat || !editor || !chat.contains(editor) || document.activeElement !== editor) return;
     const chatRect = chat.getBoundingClientRect();
     const barBottom = document.getElementById('wb-chatbar')?.getBoundingClientRect().bottom || 0;
     const availTop = Math.max(chatRect.top, barBottom) + 12;
@@ -6386,8 +6399,9 @@ function revealEditFloor() {
     if (Math.abs(delta) < 1) return;
     // 编辑前面的楼层只允许向上找回落在上方的内容，不再为了把编辑框塞到键盘上面而向下滚：
     // 那会让正文在键盘展开时自己往下滑。末楼仍保留向下让位，方便继续编辑最后一条。
-    const allMes = chat.querySelectorAll('.mes');
-    const isLastEdit = allMes[allMes.length - 1] === editor.closest('.mes');
+    let lastMes = chat.lastElementChild;
+    while (lastMes && !lastMes.matches?.('.mes')) lastMes = lastMes.previousElementSibling;
+    const isLastEdit = lastMes === editor.closest('.mes');
     if (delta > 0 && !isLastEdit) return;
     // 柏宝箱把 #chat.scrollTop 的 setter 在编辑期间拦掉了；scrollBy 改原生滚动位置，不走那个 setter。
     chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
@@ -6401,6 +6415,7 @@ function watchEditTarget(mes) {
     const chat = document.getElementById('chat');
     editScrollAnchor = chat ? { mes, top: chat.scrollTop, restored: false } : null;
     editAutoFocusMes = mes;
+    editFocusDeadline = Date.now() + 1500;
     document.body.classList.add('wb-editing-floor');
     observeEditSubtree(mes);
     editOpenDeadline = Date.now() + 1500;
@@ -6419,14 +6434,15 @@ function syncEditMode() {
     const editMes = editor?.closest('.mes') || null;
     document.body.classList.toggle('wb-editing-floor', Boolean(editMes));
     if (!editMes) clearEditReveal();
-    for (const mes of document.querySelectorAll('#chat .mes.wb-editing')) {
-        if (mes !== editMes) mes.classList.remove('wb-editing');
-    }
+    // 只记住/摘掉当前这一楼，长对话里不再为了同步一个类名 querySelectorAll 全部楼层
+    if (editRenderedMes && editRenderedMes !== editMes) editRenderedMes.classList.remove('wb-editing');
+    editRenderedMes = editMes;
     if (!editMes) {
         // 点完 .mes_edit 后 ST 可能还要等上一楼提交完才插编辑框；先保留 watcher，别提前清掉
         if (editOpenDeadline && Date.now() < editOpenDeadline && editWatchMes?.isConnected) return;
         editScrollAnchor = null;
         editAutoFocusMes = null;
+        editFocusDeadline = 0;
         disconnectEditWatch();
         return;
     }
@@ -6444,10 +6460,19 @@ function syncEditMode() {
     }
     // 用户明确触发的编辑：立即把光标放进编辑框（保持 ST/柏宝箱刚设好的点击位置，不重置到文末）
     if (editAutoFocusMes === editMes) {
-        editAutoFocusMes = null;
         const editor = editMes.querySelector('#curEditTextarea');
-        if (editor && document.activeElement !== editor && focusEditEditorNow(editor)) {
-            scheduleEditReveal();
+        if (!editor || document.activeElement === editor) {
+            editAutoFocusMes = null;
+            editFocusDeadline = 0;
+        } else if (focusEditEditorNow(editor)) {
+            editAutoFocusMes = null;
+            editFocusDeadline = 0;
+        } else if (Date.now() < editFocusDeadline) {
+            // 首帧属性还没稳定等极端情况只补下一帧，设计上不占用户手势之后的可见延迟
+            scheduleEditModeSync();
+        } else {
+            editAutoFocusMes = null;
+            editFocusDeadline = 0;
         }
     }
 }
@@ -7603,7 +7628,6 @@ function wireEvents() {
         if (editor instanceof Element && editor.id === 'curEditTextarea') {
             const mes = editor.closest('.mes');
             if (mes && !document.body.classList.contains('wb-editing-floor')) watchEditTarget(mes);
-            scheduleEditReveal();
         }
     }, true);
     // 真机第一次 tap 落在 textarea 上偶尔不会留下焦点：直接点击输入框时若仍未聚焦就补一次；
