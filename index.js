@@ -103,8 +103,9 @@ function updateViewportHeight() {
         if (height > 0 && height !== lastViewportHeight) {
             lastViewportHeight = height;
             document.body.style.setProperty('--wb-vh', `${height}px`);
+            // 只有键盘/地址栏真的改变了可视高度才需要把编辑框滚回视野；visualViewport.scroll 不反复排任务
+            if (document.body.classList.contains('wb-editing-floor')) scheduleEditReveal();
         }
-        if (document.body.classList.contains('wb-editing-floor')) scheduleEditReveal();
     });
 }
 
@@ -5512,6 +5513,7 @@ function syncFootCounts(mesNodes = null) {
  *  键盘弹出时只把编辑框带回可见区（下面 scheduleEditReveal）。 */
 let editSyncRaf = 0;
 let editWatchMes = null;
+let editWatchNode = null;
 let editWatchObserver = null;
 let editOpenDeadline = 0;
 
@@ -5519,7 +5521,21 @@ function disconnectEditWatch() {
     editWatchObserver?.disconnect();
     editWatchObserver = null;
     editWatchMes = null;
+    editWatchNode = null;
     editOpenDeadline = 0;
+}
+
+/** 只盯 .mes_text 的直接子节点（编辑框进出都在这一层）；拿不到 .mes_text 才退回整条消息。
+ *  不再用 subtree 盯整条消息，避免插件按钮/图片/计时器每次改 DOM 都把编辑态同步跑一遍。 */
+function observeEditSubtree(mes) {
+    const textBox = mes.querySelector('.mes_text');
+    const node = textBox || mes;
+    if (editWatchMes === mes && editWatchNode === node) return;
+    editWatchObserver?.disconnect();
+    editWatchMes = mes;
+    editWatchNode = node;
+    editWatchObserver = new MutationObserver(scheduleEditModeSync);
+    editWatchObserver.observe(node, { childList: true, subtree: !textBox });
 }
 
 function scheduleEditModeSync() {
@@ -5571,12 +5587,7 @@ function revealEditFloor() {
 /** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类 */
 function watchEditTarget(mes) {
     if (!(mes instanceof Element)) return;
-    if (editWatchMes !== mes) {
-        editWatchObserver?.disconnect();
-        editWatchMes = mes;
-        editWatchObserver = new MutationObserver(scheduleEditModeSync);
-        editWatchObserver.observe(mes, { childList: true, subtree: true });
-    }
+    observeEditSubtree(mes);
     editOpenDeadline = Date.now() + 1500;
     scheduleEditModeSync();
     // 若这次点击最终没有打开编辑框（比如正在删除模式/没有权限），到点后把空 watcher 收掉
@@ -5602,12 +5613,7 @@ function syncEditMode() {
     // 正在从一个已编辑楼层切到另一个：保留新目标的 watcher，等新编辑框真正出现
     if (editWatchMes && editWatchMes !== editMes && editOpenDeadline && Date.now() < editOpenDeadline) return;
     editOpenDeadline = 0;
-    if (editWatchMes !== editMes) {
-        editWatchObserver?.disconnect();
-        editWatchMes = editMes;
-        editWatchObserver = new MutationObserver(scheduleEditModeSync);
-        editWatchObserver.observe(editMes, { childList: true, subtree: true });
-    }
+    observeEditSubtree(editMes);
     if (!editMes.classList.contains('wb-editing')) editMes.classList.add('wb-editing');
 }
 
@@ -6761,7 +6767,7 @@ function wireEvents() {
         const editor = event.target;
         if (editor instanceof Element && editor.id === 'curEditTextarea') {
             const mes = editor.closest('.mes');
-            if (mes) watchEditTarget(mes);
+            if (mes && !document.body.classList.contains('wb-editing-floor')) watchEditTarget(mes);
             scheduleEditReveal();
         }
     }, true);
