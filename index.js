@@ -6727,6 +6727,20 @@ function wireEvents() {
             target.focus();
         }
     }, true);
+    // 编辑框刚打开时酒馆的 focus() 会被柏宝箱自动弹键盘规则拦掉，编辑器仍是失焦态。
+    // 第一下点文字中间如果等到 pointerup/click 才聚焦，focus() 只会沿用酒馆设在文末的光标，
+    // 这一下就只完成“聚焦”而没落到手指位置。这里在 pointerdown 冒泡阶段（柏宝箱已记录直接点击意图）先聚焦，
+    // 让同一击的浏览器默认行为把光标放到点中的字位。
+    document.addEventListener('pointerdown', event => {
+        const target = event.target;
+        if (!(target instanceof HTMLTextAreaElement) || target.id !== 'curEditTextarea') return;
+        if (document.activeElement === target) return;
+        try {
+            target.focus({ preventScroll: true });
+        } catch {
+            target.focus();
+        }
+    }, false);
 
     // 用户在「用户设置 · 主题颜色」里改颜色时，ST 会写 html 的 style，这里跟着刷新正文颜色
     let textColorRaf = 0;
