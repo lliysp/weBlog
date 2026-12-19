@@ -6384,6 +6384,11 @@ function revealEditFloor() {
         delta = r.top - availTop;
     }
     if (Math.abs(delta) < 1) return;
+    // 编辑前面的楼层只允许向上找回落在上方的内容，不再为了把编辑框塞到键盘上面而向下滚：
+    // 那会让正文在键盘展开时自己往下滑。末楼仍保留向下让位，方便继续编辑最后一条。
+    const allMes = chat.querySelectorAll('.mes');
+    const isLastEdit = allMes[allMes.length - 1] === editor.closest('.mes');
+    if (delta > 0 && !isLastEdit) return;
     // 柏宝箱把 #chat.scrollTop 的 setter 在编辑期间拦掉了；scrollBy 改原生滚动位置，不走那个 setter。
     chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
 }
