@@ -6773,15 +6773,14 @@ function wireEvents() {
         if (editor instanceof Element && editor.id === 'curEditTextarea') {
             const mes = editor.closest('.mes');
             if (mes && !document.body.classList.contains('wb-editing-floor')) watchEditTarget(mes);
-            scheduleEditReveal();
         }
     }, true);
-    // 真机第一次 tap 落在 textarea 上偶尔不会留下焦点：直接点击输入框时若仍未聚焦就补一次；
+    // 真机第一次 tap 落在底部评论输入框上偶尔不会留下焦点：直接点击它时若仍未聚焦就补一次；
     // 这是用户手势，柏宝箱会按“直接聚焦意图”放行，不会绕过它禁止自动弹出的设置。
     document.addEventListener('click', event => {
         const target = event.target;
         if (!(target instanceof HTMLTextAreaElement)) return;
-        if (target.id !== 'send_textarea' && target.id !== 'curEditTextarea') return;
+        if (target.id !== 'send_textarea') return;
         if (document.activeElement === target) return;
         try {
             target.focus({ preventScroll: true });
@@ -6789,20 +6788,6 @@ function wireEvents() {
             target.focus();
         }
     }, true);
-    // 编辑框刚打开时酒馆的 focus() 会被柏宝箱自动弹键盘规则拦掉，编辑器仍是失焦态。
-    // 第一下点文字中间如果等到 pointerup/click 才聚焦，focus() 只会沿用酒馆设在文末的光标，
-    // 这一下就只完成“聚焦”而没落到手指位置。这里在 pointerdown 冒泡阶段（柏宝箱已记录直接点击意图）先聚焦，
-    // 让同一击的浏览器默认行为把光标放到点中的字位。
-    document.addEventListener('pointerdown', event => {
-        const target = event.target;
-        if (!(target instanceof HTMLTextAreaElement) || target.id !== 'curEditTextarea') return;
-        if (document.activeElement === target) return;
-        try {
-            target.focus({ preventScroll: true });
-        } catch {
-            target.focus();
-        }
-    }, false);
 
     // 用户在「用户设置 · 主题颜色」里改颜色时，ST 会写 html 的 style，这里跟着刷新正文颜色
     let textColorRaf = 0;

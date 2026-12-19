@@ -6447,8 +6447,7 @@ body.wb #wb-chat-opening .wb-co-sub {
 }
 
 /* ---------- 触摸响应 ---------- */
-body.wb #wb-app,
-body.wb #chat {
+body.wb #wb-app {
     touch-action: manipulation;
 }
 
