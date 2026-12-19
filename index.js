@@ -630,19 +630,24 @@ function openCharDecor(avatar, label = '') {
         if (action === 'cardbg' || action === 'cardbgdel') {
             busy = true;
             try {
+                const oldUrl = deco.cardBg || '';
                 let next = '';
                 if (action === 'cardbg') {
                     const file = await pickImageFile();
                     if (!file) return;
                     toast('上传中…');
                     next = await uploadImage(file);
+                } else if (!(await confirmSheet('确定删除这个角色的卡片背景？<br>删除后不可恢复。', '删除'))) {
+                    return;
                 }
                 const saved = await persistField('cardBg', next);
                 if (!saved) {
+                    if (next && next !== oldUrl) queueDeletedImages(next, { trusted: true });
                     toast('保存失败，请重试');
                     return;
                 }
                 finishFieldChange();
+                if (oldUrl && oldUrl !== next) queueDeletedImages(oldUrl);
                 toast(action === 'cardbgdel' ? '已删除' : '已更新');
             } catch (error) {
                 console.warn('[WB] 卡片背景上传失败', error);
@@ -655,19 +660,24 @@ function openCharDecor(avatar, label = '') {
         if (action === 'frame' || action === 'framedel') {
             busy = true;
             try {
+                const oldUrl = deco.frame || '';
                 let next = '';
                 if (action === 'frame') {
                     const file = await pickImageFile();
                     if (!file) return;
                     toast('上传中…');
                     next = await uploadImage(file);
+                } else if (!(await confirmSheet('确定删除这个角色的头像框？<br>删除后不可恢复。', '删除'))) {
+                    return;
                 }
                 const saved = await persistField('frame', next);
                 if (!saved) {
+                    if (next && next !== oldUrl) queueDeletedImages(next, { trusted: true });
                     toast('保存失败，请重试');
                     return;
                 }
                 finishFieldChange();
+                if (oldUrl && oldUrl !== next) queueDeletedImages(oldUrl);
                 toast(action === 'framedel' ? '已删除' : '已更新');
             } catch (error) {
                 console.warn('[WB] 头像框上传失败', error);
@@ -1047,12 +1057,16 @@ function openProfileDecor() {
             busy = true;
             const field = action === 'delbanner' ? 'banner' : 'pageBg';
             try {
+                const label = field === 'banner' ? '主页横幅' : '页面背景';
+                if (!(await confirmSheet(`确定删除${label}？<br>删除后不可恢复。`, '删除'))) return;
+                const oldUrl = p[field] || '';
                 const saved = await persistField(field, '');
                 if (!saved) {
                     toast('保存失败，请重试');
                     return;
                 }
                 finishFieldChange();
+                if (oldUrl) queueDeletedImages(oldUrl);
                 toast('已删除');
             } finally {
                 busy = false;
@@ -1067,13 +1081,16 @@ function openProfileDecor() {
                 const cropped = await cropImageFile(file, 6.5, '裁剪横幅背景');
                 if (!cropped) return;
                 toast('上传中…');
+                const oldUrl = p.banner || '';
                 const url = await uploadImage(cropped);
                 const saved = await persistField('banner', url);
                 if (!saved) {
+                    if (url) queueDeletedImages(url, { trusted: true });
                     toast('保存失败，请重试');
                     return;
                 }
                 finishFieldChange();
+                if (oldUrl && oldUrl !== url) queueDeletedImages(oldUrl);
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 背景上传失败', error);
@@ -1092,13 +1109,16 @@ function openProfileDecor() {
                 const cropped = await cropImageFile(file, aspect, '裁剪页面背景');
                 if (!cropped) return;
                 toast('上传中…');
+                const oldUrl = p.pageBg || '';
                 const url = await uploadImage(cropped);
                 const saved = await persistField('pageBg', url);
                 if (!saved) {
+                    if (url) queueDeletedImages(url, { trusted: true });
                     toast('保存失败，请重试');
                     return;
                 }
                 finishFieldChange();
+                if (oldUrl && oldUrl !== url) queueDeletedImages(oldUrl);
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 页面背景上传失败', error);
@@ -1740,6 +1760,9 @@ function confirmSheet(text, okLabel = '删除') {
             closeSheet();
             resolve(pick === 'yes');
         }, '', () => resolve(false));
+        // 确认框也可能从 #wb-decor / #wb-crop 等更高层级的面板里弹出，必须压在它们上面
+        const sheet = document.getElementById('wb-sheet');
+        if (sheet) sheet.style.zIndex = '2147483650';
     });
 }
 
@@ -1921,9 +1944,15 @@ async function deleteChar(id) {
         if (index >= 0) arr.splice(index, 1);
         // 清掉只属于这个角色的扩展数据；按 chat key 的收藏/卡片装饰也随之失效
         const wb = wbSettings();
+        const removedCards = Object.entries(wb.cards || {})
+            .filter(([key]) => key.startsWith(`c:${id}::`))
+            .map(([, value]) => value);
+        const oldImages = collectUploadedImageUrls([wb.chars?.[id], removedCards]);
         if (wb.chars) delete wb.chars[id];
         purgeChatDecorKeys(wb, key => key.startsWith(`c:${id}::`));
-        try { ctx().saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        const saved = await saveSettingsConfirmed();
+        // 只有设置确认落盘后才回收；否则服务器里还保存着旧引用，误删文件会变成坏图
+        if (saved) queueDeletedImages(oldImages);
         setView('chars');
         toast('已删除');
     } catch (error) {
@@ -2091,6 +2120,7 @@ async function deletePersona(id) {
         if (c.chatMetadata?.persona === id) delete c.chatMetadata.persona;
         // 清掉扩展里只属于这个用户的装饰/分组/关注/排序记录
         const wb = wbSettings();
+        const oldImages = collectUploadedImageUrls(wb.chars?.[id]);
         if (wb.chars) delete wb.chars[id];
         const people = peopleStore();
         delete people.assign[id];
@@ -2119,6 +2149,7 @@ async function deletePersona(id) {
             if (deletedEvent) await c.eventSource.emit(deletedEvent, { avatarId: id, name });
         } catch { /* 忽略其它监听者异常 */ }
         try { await getUserAvatars(true); } catch { /* 原生面板没开可忽略 */ }
+        if (saved) queueDeletedImages(oldImages);
         toast(saved ? '已删除' : '已删除头像，但设置保存失败，请刷新页面');
     } catch (error) {
         console.warn('[WB] 删除用户失败', error);
@@ -2389,6 +2420,13 @@ async function deleteGroupById(id) {
     if (!group) return;
     if (!(await confirmSheet(`确定删除群组「${esc(String(group.name || ''))}」？<br>群组里的聊天文件会一起删掉。`, '删除'))) return;
     try {
+        // 群聊文件会被原生一起删掉：先读出里面的装饰图引用，删除成功后再走全库核对回收
+        const chatIds = [...new Set([...(Array.isArray(group.chats) ? group.chats : []), group.chat_id]
+            .filter(Boolean).map(String))];
+        const chatImages = [];
+        await fetchPool(chatIds, 4, async chatId => {
+            chatImages.push(...await collectChatImagesBeforeDelete({ isGroup: true, chatId }));
+        });
         const response = await fetch('/api/groups/delete', {
             method: 'POST',
             headers: ctx().getRequestHeaders(),
@@ -2399,10 +2437,18 @@ async function deleteGroupById(id) {
         const index = arr.findIndex(item => String(item.id) === String(id));
         if (index >= 0) arr.splice(index, 1);
         const wb = wbSettings();
+        const removedCards = Object.entries(wb.cards || {})
+            .filter(([key]) => key.startsWith(`g:${id}::`))
+            .map(([, value]) => value);
+        const settingsImages = collectUploadedImageUrls([wb.chars?.[String(id)], removedCards]);
         if (wb.chars) delete wb.chars[String(id)];
         if (wb.groupFollowing) delete wb.groupFollowing[String(id)];
         purgeChatDecorKeys(wb, key => key.startsWith(`g:${id}::`));
-        try { ctx().saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        const saved = await saveSettingsConfirmed();
+        if (saved) {
+            queueDeletedImages([...new Set(chatImages)], { scanChats: true });
+            queueDeletedImages(settingsImages);
+        }
         setView('chars');
         toast('已删除');
     } catch (error) {
@@ -2865,7 +2911,7 @@ function openGroupPicker() {
             return;
         }
         if (pick.startsWith('d:')) {
-            deleteGroup(pick.slice(2));
+            void deleteGroup(pick.slice(2));
         }
     });
 }
@@ -2883,7 +2929,10 @@ function renameGroup(old) {
     });
 }
 
-function deleteGroup(name) {
+async function deleteGroup(name) {
+    // 分组删除不可撤销：先把确认做掉；组内用户回到未分组，不删用户本身
+    const confirmed = await confirmSheet(`确定删除分组「${esc(name)}」？<br>组内用户会回到「未分组」。`, '删除');
+    if (!confirmed) return;
     const current = peopleStore();
     current.folders = current.folders.filter(folder => folder !== name);
     for (const [id, folder] of Object.entries(current.assign)) {
@@ -3240,9 +3289,375 @@ async function uploadImage(file) {
         const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const c = ctx();
         const char = (c.characters ?? [])[c.characterId];
-        return await saveBase64AsFile(base64, char?.name || 'weBlog', name, 'webp');
+        const url = await saveBase64AsFile(base64, char?.name || 'weBlog', name, 'webp');
+        registerUploadedImage(url);
+        return url;
     } finally {
         URL.revokeObjectURL(url);
+    }
+}
+
+// ---------------------------------------------------------------- 上传图片回收
+//
+// 装饰图片被替换/删除时只清引用，不直接按 URL 删文件：
+// 文件可能还被别的楼层、其它对话或聊天克隆引用。待回收 URL 先记到
+// extension_settings.wb.orphanImages，延迟到聊天/设置落盘后再统一核对：
+//   1. 扩展设置（除回收站自己）和当前内存里的聊天/元数据里还有 → 不是孤儿，移出队列；
+//   2. 来自消息/聊天级装饰的图，再扫描服务器上的全部角色聊天、群聊文件；其它对话仍在用 → 移出队列；
+//   3. 确认无引用后调用 /api/images/delete，404 也视为已清理；失败保留到下次启动重试。
+const WEBLOG_UPLOAD_RE = /^\/user\/images\/[^/]+\/\d{13}_[a-z0-9]{6}\.webp$/i;
+const WEBLOG_FALLBACK_FOLDER_RE = /^\/user\/images\/weBlog\//i;
+const imageGcAttempts = new Map();
+let imageCleanupTimer = 0;
+let imageCleanupDue = 0;
+let imageCleanupRunning = false;
+let imageCleanupAgain = false;
+
+function isWeblogUpload(url) {
+    return WEBLOG_UPLOAD_RE.test(String(url || ''));
+}
+
+/** 只有本扩展登记过的上传（旧文件按 weBlog 固定目录兜底）才允许进入回收流程 */
+function isManagedUpload(url, store = wbSettings()) {
+    if (!isWeblogUpload(url)) return false;
+    return Boolean(store.uploadedImages?.[url]) || WEBLOG_FALLBACK_FOLDER_RE.test(String(url));
+}
+
+function registerUploadedImage(url) {
+    if (!isWeblogUpload(url)) return;
+    const store = wbSettings();
+    if (!store.uploadedImages || typeof store.uploadedImages !== 'object' || Array.isArray(store.uploadedImages)) {
+        store.uploadedImages = {};
+    }
+    const changed = !store.uploadedImages[url];
+    store.uploadedImages[url] = Date.now();
+    // 新上传的文件先按「待核对」处理：落盘/入内存后若仍有引用，核对时会自动移出回收站；
+    // 若保存失败或调用方没用上，就由回收流程清掉，避免产生新的孤儿文件。
+    queueDeletedImages(url, { trusted: true });
+    if (changed) {
+        try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+    }
+}
+
+/** 从任意设置片段/消息对象里收集 weBlog 上传过的图片 URL */
+function collectUploadedImageUrls(value) {
+    const found = new Set();
+    const seen = new Set();
+    const walk = node => {
+        if (typeof node === 'string') {
+            if (isWeblogUpload(node)) found.add(node);
+            return;
+        }
+        if (!node || typeof node !== 'object' || seen.has(node)) return;
+        seen.add(node);
+        if (Array.isArray(node)) {
+            for (const item of node) walk(item);
+        } else {
+            for (const item of Object.values(node)) walk(item);
+        }
+    };
+    walk(value);
+    return [...found];
+}
+
+/** 从服务器聊天文件文本中收集 weBlog 上传过的图片 URL（聊天克隆会共享这些 URL） */
+function collectUploadedImageUrlsFromText(text) {
+    const raw = String(text || '');
+    const found = new Set();
+    const re = /\/user\/images\/[^"\\\r\n]+\/\d{13}_[a-z0-9]{6}\.webp/gi;
+    for (const match of raw.matchAll(re)) {
+        const url = match[0];
+        if (isWeblogUpload(url)) found.add(url);
+    }
+    return [...found];
+}
+
+/** 删除聊天文件前先把其中引用过的上传图记下来，删成功后再交给带全库引用核对的回收流程 */
+async function collectChatImagesBeforeDelete(item) {
+    try {
+        const c = ctx();
+        const response = item.isGroup
+            ? await fetch('/api/chats/group/get', {
+                method: 'POST',
+                headers: c.getRequestHeaders(),
+                body: JSON.stringify({ id: item.chatId }),
+            })
+            : await fetch('/api/chats/get', {
+                method: 'POST',
+                headers: c.getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: item.avatar, file_name: item.chatId }),
+            });
+        if (!response.ok) return [];
+        return collectUploadedImageUrlsFromText(await response.text());
+    } catch (error) {
+        console.warn('[WB] 读取待删除对话的图片引用失败', error);
+        return [];
+    }
+}
+
+function orphanImagesMap(store = wbSettings()) {
+    if (!store.orphanImages || typeof store.orphanImages !== 'object' || Array.isArray(store.orphanImages)) {
+        store.orphanImages = {};
+    }
+    return store.orphanImages;
+}
+
+/** 把刚被取消引用的装饰图放进回收站；扫描聊天只在消息/聊天级装饰需要（设置级图片不会被聊天克隆带走） */
+function queueDeletedImages(urls, { scanChats = false, trusted = false } = {}) {
+    const store = wbSettings();
+    const list = (Array.isArray(urls) ? urls : [urls])
+        .filter(url => isWeblogUpload(url) && (trusted || isManagedUpload(url, store)));
+    if (!list.length) return;
+    const map = orphanImagesMap(store);
+    let changed = false;
+    for (const url of list) {
+        const old = map[url];
+        const entry = old && typeof old === 'object' ? old : { at: Date.now(), scanChats: false };
+        if (!old || typeof old !== 'object') changed = true;
+        if (scanChats && entry.scanChats !== true) {
+            entry.scanChats = true;
+            changed = true;
+        }
+        if (!old || typeof old !== 'object' || map[url] !== entry) {
+            map[url] = entry;
+            imageGcAttempts.delete(url);
+        }
+    }
+    if (changed) {
+        try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+    }
+    scheduleImageCleanup(1800);
+}
+
+function scheduleImageCleanup(delay = 1800) {
+    const due = Date.now() + delay;
+    if (imageCleanupTimer) {
+        if (due <= imageCleanupDue) return;
+        clearTimeout(imageCleanupTimer);
+    }
+    imageCleanupDue = due;
+    imageCleanupTimer = setTimeout(() => {
+        imageCleanupTimer = 0;
+        imageCleanupDue = 0;
+        void runImageCleanup();
+    }, Math.max(0, due - Date.now()));
+}
+
+function isImageReferencedLocally(url) {
+    const store = wbSettings();
+    for (const key of Object.keys(store)) {
+        if (key === 'orphanImages' || key === 'uploadedImages') continue;
+        try {
+            if (JSON.stringify(store[key]).includes(url)) return true;
+        } catch { /* 忽略坏数据 */ }
+    }
+    const c = ctx();
+    for (const value of [c.chat, c.chatMetadata]) {
+        try {
+            if (JSON.stringify(value || null).includes(url)) return true;
+        } catch { /* 忽略 */ }
+    }
+    return false;
+}
+
+async function fetchPool(items, limit, worker) {
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (cursor < items.length) {
+            const index = cursor++;
+            await worker(items[index]);
+        }
+    });
+    await Promise.all(workers);
+}
+
+/** 扫描服务器上的全部角色聊天与群聊，返回哪些 URL 还出现在其它对话/当前对话的磁盘文件里 */
+async function scanChatReferences(urls) {
+    const c = ctx();
+    const headers = c.getRequestHeaders();
+    const setting = { method: 'POST', headers, body: '' };
+    const descriptors = [];
+    let listingComplete = true;
+
+    const currentAvatar = String(c.characters?.[c.characterId]?.avatar || '');
+    const currentGroup = String(c.groupId || '');
+    const currentChatId = String(c.getCurrentChatId?.() || c.chatId || '');
+
+    await fetchPool(c.characters || [], 4, async char => {
+        if (!listingComplete || !char?.avatar) return;
+        try {
+            const response = await fetch('/api/characters/chats', {
+                ...setting,
+                body: JSON.stringify({ avatar_url: char.avatar, simple: true }),
+            });
+            if (!response.ok) { listingComplete = false; return; }
+            let list = await response.json();
+            if (list && !Array.isArray(list) && list.error) list = [];
+            if (!Array.isArray(list)) { listingComplete = false; return; }
+            for (const item of list) {
+                const id = String(item?.file_id || '').replace(/\.jsonl$/i, '');
+                if (!id) continue;
+                descriptors.push({
+                    type: 'character',
+                    avatar: char.avatar,
+                    id,
+                    current: !currentGroup && char.avatar === currentAvatar && id === currentChatId,
+                });
+            }
+        } catch { listingComplete = false; }
+    });
+
+    for (const group of c.groups || []) {
+        const ids = new Set([...(Array.isArray(group?.chats) ? group.chats : []), group?.chat_id]
+            .filter(Boolean).map(String));
+        for (const id of ids) {
+            descriptors.push({
+                type: 'group',
+                id,
+                current: Boolean(currentGroup) && String(group.id) === currentGroup && id === currentChatId,
+            });
+        }
+    }
+
+    if (!listingComplete) return { complete: false, other: new Set(), current: new Set() };
+
+    const unresolved = new Set(urls);
+    const foundOther = new Set();
+    const foundCurrent = new Set();
+    let scanComplete = true;
+
+    await fetchPool(descriptors, 4, async desc => {
+        if (!scanComplete || !unresolved.size) return;
+        try {
+            const response = desc.type === 'group'
+                ? await fetch('/api/chats/group/get', { ...setting, body: JSON.stringify({ id: desc.id }) })
+                : await fetch('/api/chats/get', {
+                    ...setting,
+                    body: JSON.stringify({ avatar_url: desc.avatar, file_name: desc.id }),
+                });
+            if (!response.ok) { scanComplete = false; return; }
+            const text = await response.text();
+            for (const url of [...unresolved]) {
+                if (!text.includes(url)) continue;
+                if (desc.current) foundCurrent.add(url);
+                else {
+                    foundOther.add(url);
+                    unresolved.delete(url);
+                }
+            }
+        } catch { scanComplete = false; }
+    });
+
+    return { complete: scanComplete, other: foundOther, current: foundCurrent };
+}
+
+async function deleteUploadedImage(url) {
+    try {
+        const response = await fetch('/api/images/delete', {
+            method: 'POST',
+            headers: ctx().getRequestHeaders(),
+            body: JSON.stringify({ path: url }),
+        });
+        // 404 = 文件已经不在了，同样是想要的结果
+        return response.ok || response.status === 404;
+    } catch (error) {
+        console.warn('[WB] 删除上传图片失败', error);
+        return false;
+    }
+}
+
+async function runImageCleanup() {
+    if (imageCleanupRunning) {
+        imageCleanupAgain = true;
+        return;
+    }
+    imageCleanupRunning = true;
+    let retryAt = 0;
+    let changed = false;
+    try {
+        const store = wbSettings();
+        const map = orphanImagesMap(store);
+        const pending = Object.keys(map);
+        if (!pending.length) return;
+
+        const candidates = [];
+        for (const url of pending) {
+            const raw = map[url];
+            const entry = raw && typeof raw === 'object' ? raw : { at: Date.now(), scanChats: true };
+            if (!isWeblogUpload(url)) {
+                delete map[url];
+                changed = true;
+                continue;
+            }
+            if (isImageReferencedLocally(url)) {
+                delete map[url];
+                imageGcAttempts.delete(url);
+                changed = true;
+                continue;
+            }
+            candidates.push({ url, entry });
+        }
+        if (!candidates.length) return;
+
+        const chatUrls = candidates.filter(item => item.entry.scanChats === true).map(item => item.url);
+        const scan = chatUrls.length
+            ? await scanChatReferences(chatUrls)
+            : { complete: true, other: new Set(), current: new Set() };
+
+        for (const { url } of candidates) {
+            if (scan.other.has(url)) {
+                // 其它对话还在引用（例如克隆出来的聊天）：不是孤儿，取消回收
+                delete map[url];
+                imageGcAttempts.delete(url);
+                changed = true;
+                continue;
+            }
+            if (!scan.complete) {
+                // 扫描不完整时不能证明无引用：保留队列，有限重试；一直失败就留到下次启动
+                const attempts = (imageGcAttempts.get(url) || 0) + 1;
+                imageGcAttempts.set(url, attempts);
+                if (attempts < 3) retryAt = Math.max(retryAt, 4000);
+                continue;
+            }
+            if (scan.current.has(url)) {
+                // 当前对话的磁盘文件仍引用，多半是保存还没落盘，稍后重查
+                const attempts = (imageGcAttempts.get(url) || 0) + 1;
+                imageGcAttempts.set(url, attempts);
+                if (attempts >= 3) {
+                    delete map[url];
+                    imageGcAttempts.delete(url);
+                    changed = true;
+                } else {
+                    retryAt = Math.max(retryAt, 2500);
+                }
+                continue;
+            }
+            const removed = await deleteUploadedImage(url);
+            if (removed) {
+                delete map[url];
+                delete store.uploadedImages?.[url];
+                imageGcAttempts.delete(url);
+                changed = true;
+            } else {
+                const attempts = (imageGcAttempts.get(url) || 0) + 1;
+                imageGcAttempts.set(url, attempts);
+                if (attempts < 3) retryAt = Math.max(retryAt, 4000);
+            }
+        }
+    } catch (error) {
+        console.warn('[WB] 回收装饰图片失败', error);
+        retryAt = 4000;
+    } finally {
+        imageCleanupRunning = false;
+        if (changed) {
+            try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
+        }
+        if (imageCleanupAgain) {
+            imageCleanupAgain = false;
+            scheduleImageCleanup(300);
+        } else if (retryAt) {
+            scheduleImageCleanup(retryAt);
+        }
     }
 }
 
@@ -3752,6 +4167,8 @@ function renameCurrentChat() {
 async function deleteChat(item) {
     const c = ctx();
     try {
+        // 删文件前先读出它里面所有装饰图引用
+        const chatImages = await collectChatImagesBeforeDelete(item);
         const url = item.isGroup ? '/api/chats/group/delete' : '/api/chats/delete';
         const body = item.isGroup
             ? { id: item.chatId }
@@ -3768,9 +4185,14 @@ async function deleteChat(item) {
         if (!response.ok) throw new Error(`${response.status}`);
         // 对话文件已删：收藏和卡片装饰按 chat key 存的也一起清掉，避免成为永远对不上的孤儿数据
         const wb = wbSettings();
+        const cardImages = collectUploadedImageUrls(wb.cards?.[item.key]);
         delete wb.favorites[item.key];
         delete wb.cards[item.key];
-        try { c.saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        const saved = await saveSettingsConfirmed();
+        if (saved) {
+            queueDeletedImages(chatImages, { scanChats: true });
+            queueDeletedImages(cardImages);
+        }
         await refresh(true);
         toast('已删除');
     } catch (error) {
@@ -3865,7 +4287,7 @@ function openDecor(options) {
                 ${deco.images.map((src, index) => `<span class="wb-ph" data-rm="${index}"><img src="${esc(src)}" alt=""></span>`).join('')}
                 ${deco.images.length < 9 ? '<button class="wb-decor-add" data-decor="add">＋</button>' : ''}
             </div>
-            <div class="wb-decor-hint">最多 9 张 · 点图删除</div>
+            <div class="wb-decor-hint">最多 9 张 · 点图可删除</div>
             <div class="wb-decor-sub">卡片背景</div>
             ${deco.bg
                 ? `<div class="wb-decor-media">
@@ -3890,17 +4312,31 @@ function openDecor(options) {
         </div>`;
     document.body.appendChild(box);
 
+    let busy = false;
     box.addEventListener('click', async event => {
         const action = event.target.closest('[data-decor]')?.dataset.decor;
         const removeIndex = event.target.closest('[data-rm]')?.dataset.rm;
+        if (busy) return;
 
         if (removeIndex !== undefined) {
-            deco.images.splice(Number(removeIndex), 1);
-            persistDeco(scope);
-            if (scope === 'card') renderFeed();
-            else refreshMessage(Number(mesid));
-            box.remove();
-            openDecor(options);
+            busy = true;
+            try {
+                const url = deco.images[Number(removeIndex)];
+                if (!url) return;
+                if (!(await confirmSheet('确定删除这张图片？<br>删除后不可恢复。', '删除'))) return;
+                const index = deco.images.indexOf(url);
+                if (index < 0) return;
+                deco.images.splice(index, 1);
+                persistDeco(scope);
+                if (scope === 'card') renderFeed();
+                else refreshMessage(Number(mesid));
+                box.remove();
+                openDecor(options);
+                queueDeletedImages(url, { scanChats: scope === 'message' });
+                toast('已删除');
+            } finally {
+                busy = false;
+            }
             return;
         }
         if (action === 'cancel') {
@@ -3908,39 +4344,55 @@ function openDecor(options) {
             return;
         }
         if (action === 'bgadd' || action === 'bgchange') {
-            const file = await pickImageFile();
-            if (!file) return;
-            toast('上传中…');
+            busy = true;
             try {
-                deco.bg = await uploadImage(file);
+                const file = await pickImageFile();
+                if (!file) return;
+                toast('上传中…');
+                const oldUrl = deco.bg || '';
+                const url = await uploadImage(file);
+                deco.bg = url;
                 persistDeco(scope);
                 // 立刻刷到卡片上（不用等再点「保存」）
                 if (scope === 'card') renderFeed();
                 else refreshMessage(Number(mesid));
                 box.remove();
                 openDecor(options);
+                if (oldUrl && oldUrl !== url) queueDeletedImages(oldUrl, { scanChats: scope === 'message' });
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 卡片背景上传失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
         if (action === 'bgdel') {
-            deco.bg = '';
-            persistDeco(scope);
-            if (scope === 'card') renderFeed();
-            else refreshMessage(Number(mesid));
-            box.remove();
-            openDecor(options);
-            toast('已删除');
+            busy = true;
+            try {
+                const oldUrl = deco.bg || '';
+                if (!oldUrl) return;
+                if (!(await confirmSheet('确定删除这张卡片背景？<br>删除后不可恢复。', '删除'))) return;
+                deco.bg = '';
+                persistDeco(scope);
+                if (scope === 'card') renderFeed();
+                else refreshMessage(Number(mesid));
+                box.remove();
+                openDecor(options);
+                queueDeletedImages(oldUrl, { scanChats: scope === 'message' });
+                toast('已删除');
+            } finally {
+                busy = false;
+            }
             return;
         }
         if (action === 'add') {
-            const file = await pickImageFile();
-            if (!file) return;
-            toast('上传中…');
+            busy = true;
             try {
+                const file = await pickImageFile();
+                if (!file) return;
+                toast('上传中…');
                 const url = await uploadImage(file);
                 deco.images.push(url);
                 if (deco.images.length > 9) deco.images.length = 9;
@@ -3953,6 +4405,8 @@ function openDecor(options) {
             } catch (error) {
                 console.warn('[WB] 图片上传失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
@@ -5360,6 +5814,9 @@ async function setGlobalTopbg(url) {
     if (!saved) {
         look.topbg = prev;
         applyPageDeco();
+        if (url && String(url) !== prev) queueDeletedImages(String(url), { trusted: true });
+    } else if (prev && prev !== String(url || '')) {
+        queueDeletedImages(prev);
     }
     return saved;
 }
@@ -5381,6 +5838,7 @@ async function chooseLookTopbg() {
 
 async function removeLookTopbg() {
     if (!lookStore().topbg) return;
+    if (!(await confirmSheet('确定删除全局聊天顶栏背景？<br>删除后不可恢复。', '删除'))) return;
     const saved = await setGlobalTopbg('');
     renderLook();
     toast(saved ? '已保存' : '保存失败');
@@ -5419,8 +5877,10 @@ function openPageDecor() {
         </div>`;
     document.body.appendChild(box);
 
+    let busy = false;
     box.addEventListener('click', async event => {
         const action = event.target.closest('[data-pd]')?.dataset.pd;
+        if (busy) return;
         if (action === 'cancel') {
             box.remove();
             return;
@@ -5439,19 +5899,30 @@ function openPageDecor() {
 
         const del = event.target.closest('[data-page-del]')?.dataset.pageDel;
         if (del) {
-            page[del] = '';
-            applyPageDeco();
-            persistDeco();
-            box.remove();
-            openPageDecor();
+            busy = true;
+            try {
+                const oldUrl = page[del] || '';
+                if (!oldUrl) return;
+                if (!(await confirmSheet('确定删除这个对话的顶栏背景？<br>删除后不可恢复。', '删除'))) return;
+                page[del] = '';
+                applyPageDeco();
+                persistDeco();
+                box.remove();
+                openPageDecor();
+                queueDeletedImages(oldUrl, { scanChats: true });
+            } finally {
+                busy = false;
+            }
             return;
         }
 
         const slotKey = event.target.closest('[data-page-img]')?.dataset.pageImg;
         if (slotKey) {
-            const file = await pickImageFile();
-            if (!file) return;
+            busy = true;
             try {
+                const file = await pickImageFile();
+                if (!file) return;
+                const oldUrl = page[slotKey] || '';
                 const url = await uploadImage(file);
                 if (url) {
                     page[slotKey] = url;
@@ -5459,10 +5930,13 @@ function openPageDecor() {
                     persistDeco();
                     box.remove();
                     openPageDecor();
+                    if (oldUrl && oldUrl !== url) queueDeletedImages(oldUrl, { scanChats: true });
                 }
             } catch (error) {
                 console.warn('[WB] 上传背景失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
@@ -7241,6 +7715,10 @@ function start() {
     syncTextColor();
     applyLook();
     bootAiFolds();
+    // 上次退出前没来得及回收完的装饰图：启动稳定后继续核对/清理
+    try {
+        if (Object.keys(wbSettings().orphanImages || {}).length) scheduleImageCleanup(2200);
+    } catch { /* 忽略 */ }
     void refresh();
     void restoreLastUi(savedUi, appReady);
 }
