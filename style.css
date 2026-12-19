@@ -1283,7 +1283,7 @@
     /* 长按进入编辑时，保存/取消那一排要露出来（原生会自己加 display:flex 内联样式，
        别被上面的隐藏规则压掉） */
     /* 编辑态：原生按钮排仍在 .ch_name 里，不搬节点。只放行按钮排、把它排在编辑框上面。
-       编辑框用紧凑固定高度（72px，约两行）+ 内部滚动，避免内容每变一行都重排整页。 */
+       编辑框保持内容自适应（短消息一两行，长文本封顶后内部滚动）。 */
     body.wb-chat #chat .mes.wb-editing .ch_name {
         display: flex !important;
         align-items: center;
@@ -1365,11 +1365,11 @@
     body.wb #chat .mes .mes_text_edit {
         display: block;
         width: 100% !important;
-        /* 编辑框高度固定成两行左右，内部滚动：不随每个字重排整页，短消息也不再是 30vh 大框 */
+        /* 短消息按内容自适应（一两行），长文本最多长到 30vh 后内部滚动；
+           性能靠 JS 只盯 .mes_text、只在键盘高度变化时滚动，不再靠把输入框压成两行。 */
         min-height: 44px !important;
-        height: 72px !important;
-        max-height: 30vh !important;
-        field-sizing: fixed !important;
+        max-height: clamp(96px, calc(var(--wb-vh, 100dvh) * .3), 300px) !important;
+        field-sizing: content !important;
         overflow-y: auto !important;
         box-sizing: border-box;
         padding: 12px 14px !important;
