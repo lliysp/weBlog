@@ -1,6 +1,6 @@
-import { renameGroupOrCharacterChat, saveChatConditional, saveSettings, select_selected_character, updateMessageBlock } from '../../../../script.js';
+import { is_send_press as isSendPress, renameGroupOrCharacterChat, saveChatConditional, saveSettings, select_selected_character, setUserName, updateMessageBlock } from '../../../../script.js';
 import { addTagsToEntity, removeTagFromEntity } from '../../../tags.js';
-import { setUserAvatar } from '../../../personas.js';
+import { getUserAvatars, setUserAvatar } from '../../../personas.js';
 import { world_info, charSetAuxWorlds } from '../../../world-info.js';
 import { openGroupById, renameGroupChat } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
@@ -212,20 +212,45 @@ function feedLimit() {
         : FEED_MAX_DEFAULT;
 }
 
-async function refresh(force = false) {
-    if (state.loading) return;
-    state.loading = true;
-    if (!state.loaded || force) renderFeed();
-    try {
-        state.chats = await loadChats();
-        state.loaded = true;
-    } catch (error) {
-        console.warn('[WB] 拉取对话失败', error);
-        state.chats = [];
-    } finally {
-        state.loading = false;
-        renderFeed();
+let refreshLoop = null;
+let refreshAgain = false;
+
+/** 拉取最近对话。加载中进行的新请求不丢弃：强制刷新会排队，等当前请求结束后再拉一轮。
+ *  重命名/删除后的 await refresh(true) 因此一定等到一轮在本次调用之后发起的加载完成。 */
+function refresh(force = false) {
+    if (refreshLoop) {
+        if (force) refreshAgain = true;
+        return refreshLoop;
     }
+    const run = async () => {
+        let currentForce = force;
+        while (true) {
+            refreshAgain = false;
+            state.loading = true;
+            if (!state.loaded || currentForce) renderFeed();
+            try {
+                state.chats = await loadChats();
+                state.loaded = true;
+            } catch (error) {
+                console.warn('[WB] 拉取对话失败', error);
+                state.chats = [];
+            } finally {
+                state.loading = false;
+                renderFeed();
+            }
+            if (!refreshAgain) break;
+            currentForce = true;
+        }
+    };
+    refreshLoop = run().finally(() => {
+        refreshLoop = null;
+        // 极端时序：在 finally 排队期间又有人要求强制刷新
+        if (refreshAgain) {
+            refreshAgain = false;
+            void refresh(true);
+        }
+    });
+    return refreshLoop;
 }
 
 // ---------------------------------------------------------------- 收藏 / 提示
@@ -238,6 +263,17 @@ function wbSettings() {
     if (!store.groupFollowing || typeof store.groupFollowing !== 'object') store.groupFollowing = {};
     if (!store.cards || typeof store.cards !== 'object') store.cards = {};
     return store;
+}
+
+/** 对话被删除（或所属角色/群组被删除）后，清掉按 chat key 存的收藏与卡片装饰 */
+function purgeChatDecorKeys(store, predicate) {
+    for (const field of ['favorites', 'cards']) {
+        const map = store[field];
+        if (!map || typeof map !== 'object') continue;
+        for (const key of Object.keys(map)) {
+            if (predicate(key)) delete map[key];
+        }
+    }
 }
 
 function isFav(item, store = wbSettings()) {
@@ -492,8 +528,9 @@ function verifyBadge(type = '') {
 /** 会员标：皇冠压缎带，level 1–10，style 取 VIP_STYLES 的键 */
 function vipBadge(level = 2, style = 'gold') {
     const lv = Number(level);
-    if (!Number.isFinite(lv) || lv < 1 || lv > VIP_MAX) return '';
-    const s = VIP_STYLES[style] || VIP_STYLES.gold;
+    if (!Number.isInteger(lv) || lv < 1 || lv > VIP_MAX) return '';
+    const styleKey = VIP_STYLES[style] ? style : 'gold';
+    const s = VIP_STYLES[styleKey];
     const roman = VIP_ROMAN[lv];
     const svg = `<svg class="wb-vip-ribbon" viewBox="0 0 50 18" aria-hidden="true">
         <path d="M16.7 3.4h28.5l3.4 5.2-3.4 5.2H14.36z" fill="${s.ribbon}"/>
@@ -501,7 +538,7 @@ function vipBadge(level = 2, style = 'gold') {
         <text x="31" y="11.5" text-anchor="middle" font-size="9.4" font-weight="700"
               font-family="Georgia, 'Times New Roman', serif" fill="${s.text}">${roman}</text>
     </svg>`;
-    return `<span class="wb-vip" data-style="${esc(style)}"><span class="wb-vip-crown" style="--wb-crown-fill:${s.crownFill};--wb-crown-stroke:${s.crownStroke}">${ICON.crown}</span>${svg}</span>`;
+    return `<span class="wb-vip" data-style="${esc(styleKey)}"><span class="wb-vip-crown" style="--wb-crown-fill:${s.crownFill};--wb-crown-stroke:${s.crownStroke}">${ICON.crown}</span>${svg}</span>`;
 }
 
 /** 角色装饰：按角色 avatar 存，首页卡 / 推荐访问 / 聊天页共用同一份 */
@@ -516,7 +553,7 @@ function charDeco(avatar, store = wbSettings()) {
     if (typeof deco.cardBg !== 'string') deco.cardBg = '';
     if (typeof deco.frame !== 'string') deco.frame = '';
     const lv = Number(deco.level);
-    deco.level = Number.isFinite(lv) && lv >= 0 && lv <= VIP_MAX ? lv : 0;
+    deco.level = Number.isInteger(lv) && lv >= 0 && lv <= VIP_MAX ? lv : 0;
     if (!VIP_STYLES[deco.vipStyle]) deco.vipStyle = 'gold';
     return deco;
 }
@@ -568,68 +605,85 @@ function openCharDecor(avatar, label = '') {
         </div>`;
     document.body.appendChild(box);
 
+    let busy = false;
+    /** 单字段修改：先改内存并等原生保存确认，失败就把内存恢复成旧值 */
+    const persistField = async (field, next) => {
+        const prev = deco[field] || '';
+        deco[field] = next;
+        const saved = await saveSettingsConfirmed();
+        if (!saved) deco[field] = prev;
+        return saved;
+    };
+    const finishFieldChange = () => {
+        refreshDecorViews();
+        box.remove();
+        openCharDecor(avatar, label);
+    };
+
     box.addEventListener('click', async event => {
         const action = event.target.closest('[data-cd]')?.dataset.cd;
+        if (busy) return;
         if (action === 'cancel') {
             box.remove();
             return;
         }
         if (action === 'cardbg' || action === 'cardbgdel') {
-            if (action === 'cardbgdel') {
-                deco.cardBg = '';
-                try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
-                refreshDecorViews();
-                box.remove();
-                openCharDecor(avatar, label);
-                toast('已删除');
-                return;
-            }
-            const file = await pickImageFile();
-            if (!file) return;
-            toast('上传中…');
+            busy = true;
             try {
-                deco.cardBg = await uploadImage(file);
-                try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
-                refreshDecorViews();
-                box.remove();
-                openCharDecor(avatar, label);
-                toast('已更新');
+                let next = '';
+                if (action === 'cardbg') {
+                    const file = await pickImageFile();
+                    if (!file) return;
+                    toast('上传中…');
+                    next = await uploadImage(file);
+                }
+                const saved = await persistField('cardBg', next);
+                if (!saved) {
+                    toast('保存失败，请重试');
+                    return;
+                }
+                finishFieldChange();
+                toast(action === 'cardbgdel' ? '已删除' : '已更新');
             } catch (error) {
                 console.warn('[WB] 卡片背景上传失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
         if (action === 'frame' || action === 'framedel') {
-            if (action === 'framedel') {
-                deco.frame = '';
-                try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
-                refreshDecorViews();
-                box.remove();
-                openCharDecor(avatar, label);
-                toast('已删除');
-                return;
-            }
-            const file = await pickImageFile();
-            if (!file) return;
-            toast('上传中…');
+            busy = true;
             try {
-                deco.frame = await uploadImage(file);
-                try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
-                refreshDecorViews();
-                box.remove();
-                openCharDecor(avatar, label);
-                toast('已更新');
+                let next = '';
+                if (action === 'frame') {
+                    const file = await pickImageFile();
+                    if (!file) return;
+                    toast('上传中…');
+                    next = await uploadImage(file);
+                }
+                const saved = await persistField('frame', next);
+                if (!saved) {
+                    toast('保存失败，请重试');
+                    return;
+                }
+                finishFieldChange();
+                toast(action === 'framedel' ? '已删除' : '已更新');
             } catch (error) {
                 console.warn('[WB] 头像框上传失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
         if (action === 'save') {
             const saveBtn = box.querySelector('[data-cd="save"]');
             if (saveBtn?.disabled) return;
+            busy = true;
             if (saveBtn) saveBtn.disabled = true;
+            const hadVerify = Object.prototype.hasOwnProperty.call(deco, 'verify');
+            const prev = { verify: deco.verify, level: deco.level, vipStyle: deco.vipStyle };
             const verify = box.querySelector('[data-cd-select="verify"]')?.value || '';
             if (verify) deco.verify = verify;
             else delete deco.verify;
@@ -638,10 +692,22 @@ function openCharDecor(avatar, label = '') {
             deco.vipStyle = box.querySelector('[data-cd-select="vipStyle"]')?.value || 'gold';
             // 认证/会员这类装饰以前走 saveSettingsDebounced（1s 防抖），点完保存马上刷新会丢；
             // 这里直接调原生 saveSettings，并等 SETTINGS_UPDATED 确认确实写进服务器后再关面板。
-            const saved = await saveSettingsConfirmed();
-            if (saveBtn) saveBtn.disabled = false;
+            let saved = false;
+            try {
+                saved = await saveSettingsConfirmed();
+            } catch (error) {
+                console.warn('[WB] 保存角色装饰失败', error);
+            } finally {
+                busy = false;
+                if (saveBtn) saveBtn.disabled = false;
+            }
             if (!saved) {
-                toast('保存失败');
+                // 保存失败时把内存里的三项恢复，避免取消面板后仍显示未落盘的新值
+                if (hadVerify) deco.verify = prev.verify;
+                else delete deco.verify;
+                deco.level = prev.level;
+                deco.vipStyle = prev.vipStyle;
+                toast('保存失败，已恢复原装饰');
                 return;
             }
             box.remove();
@@ -827,7 +893,7 @@ function profileAvatar() {
     const personas = pu.personas || {};
     const name = String(c.name1 || '');
     const byName = Object.keys(personas).find(key => personas[key] === name);
-    const id = c.chatMetadata?.persona || byName || pu.default_persona || '';
+    const id = c.chatMetadata?.persona || c.user_avatar || byName || pu.default_persona || '';
     if (!id) return '';
     try {
         return c.getThumbnailUrl?.('persona', id) || '';
@@ -867,17 +933,17 @@ function profileStats() {
     };
 }
 
-function persistProfile() {
-    try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
-}
-
-/** 收藏角色：走 ST 自己的 fav 字段，写不进去就回滚 */
+/** 收藏角色：走 ST 自己的 fav 字段，写不进去就回滚。
+ *  同一个角色同时只允许一个请求在飞，避免快速连点导致响应乱序覆盖服务器最终值。 */
+const favRequestsInFlight = new Set();
 async function toggleCharFav(avatar) {
+    if (favRequestsInFlight.has(avatar)) return;
     const chars = ctx().characters || [];
     const index = chars.findIndex(c => c.avatar === avatar);
     if (index < 0) return;
     const char = chars[index];
     const next = !char.fav;
+    favRequestsInFlight.add(avatar);
     const refreshView = () => {
         if (state.view === 'feed') renderFeed();
         else setView(state.view === 'chars' ? 'chars' : 'menu');
@@ -898,6 +964,8 @@ async function toggleCharFav(avatar) {
         char.fav = !next;
         refreshView();
         toast('收藏失败');
+    } finally {
+        favRequestsInFlight.delete(avatar);
     }
 }
 
@@ -949,60 +1017,104 @@ function openProfileDecor() {
         </div>`;
     document.body.appendChild(box);
 
+    /** 单字段修改：先改内存并等原生保存确认，失败就恢复旧值 */
+    const persistField = async (field, next) => {
+        const prev = p[field] || '';
+        p[field] = next;
+        const saved = await saveSettingsConfirmed();
+        if (!saved) p[field] = prev;
+        return saved;
+    };
+    const refreshProfilePage = () => {
+        // 主界面在弹层后面：上传/删除后必须同步重画，不然取消弹层还看到旧图
+        if (state.view === 'menu') setView('menu');
+    };
+    const finishFieldChange = () => {
+        refreshProfilePage();
+        box.remove();
+        openProfileDecor();
+    };
+    let busy = false;
     box.addEventListener('click', async event => {
         const action = event.target.closest('[data-pd]')?.dataset.pd;
+        if (busy) return;
         if (action === 'cancel') {
             box.remove();
             return;
         }
         // 删除改成显式按钮，点图片本身是「重新上传」
         if (action === 'delbanner' || action === 'delpagebg') {
-            if (action === 'delbanner') p.banner = '';
-            else p.pageBg = '';
-            persistProfile();
-            box.remove();
-            openProfileDecor();
-            toast('已删除');
+            busy = true;
+            const field = action === 'delbanner' ? 'banner' : 'pageBg';
+            try {
+                const saved = await persistField(field, '');
+                if (!saved) {
+                    toast('保存失败，请重试');
+                    return;
+                }
+                finishFieldChange();
+                toast('已删除');
+            } finally {
+                busy = false;
+            }
             return;
         }
         if (action === 'banner') {
-            const file = await pickImageFile();
-            if (!file) return;
-            const cropped = await cropImageFile(file, 6.5, '裁剪横幅背景');
-            if (!cropped) return;
-            toast('上传中…');
+            busy = true;
             try {
-                p.banner = await uploadImage(cropped);
-                persistProfile();
-                box.remove();
-                openProfileDecor();
+                const file = await pickImageFile();
+                if (!file) return;
+                const cropped = await cropImageFile(file, 6.5, '裁剪横幅背景');
+                if (!cropped) return;
+                toast('上传中…');
+                const url = await uploadImage(cropped);
+                const saved = await persistField('banner', url);
+                if (!saved) {
+                    toast('保存失败，请重试');
+                    return;
+                }
+                finishFieldChange();
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 背景上传失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
         if (action === 'pagebg') {
-            const file = await pickImageFile();
-            if (!file) return;
-            const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-            const cropped = await cropImageFile(file, aspect, '裁剪页面背景');
-            if (!cropped) return;
-            toast('上传中…');
+            busy = true;
             try {
-                p.pageBg = await uploadImage(cropped);
-                persistProfile();
-                box.remove();
-                openProfileDecor();
+                const file = await pickImageFile();
+                if (!file) return;
+                const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+                const cropped = await cropImageFile(file, aspect, '裁剪页面背景');
+                if (!cropped) return;
+                toast('上传中…');
+                const url = await uploadImage(cropped);
+                const saved = await persistField('pageBg', url);
+                if (!saved) {
+                    toast('保存失败，请重试');
+                    return;
+                }
+                finishFieldChange();
                 toast('已更新');
             } catch (error) {
                 console.warn('[WB] 页面背景上传失败', error);
                 toast('上传失败');
+            } finally {
+                busy = false;
             }
             return;
         }
         if (action === 'save') {
+            busy = true;
+            const prev = {
+                bio: p.bio,
+                online: p.online,
+                stats: JSON.parse(JSON.stringify(p.stats || {})),
+            };
             for (const input of box.querySelectorAll('[data-pd-text]')) {
                 p[input.dataset.pdText] = input.value.trim();
             }
@@ -1013,7 +1125,21 @@ function openProfileDecor() {
                 else p.stats[field] = Math.max(0, Math.round(Number(raw) || 0));
             }
             p.online = Boolean(box.querySelector('[data-pd-check="online"]')?.checked);
-            persistProfile();
+            let saved = false;
+            try {
+                saved = await saveSettingsConfirmed();
+            } catch (error) {
+                console.warn('[WB] 保存主页装饰失败', error);
+            } finally {
+                busy = false;
+            }
+            if (!saved) {
+                p.bio = prev.bio;
+                p.online = prev.online;
+                p.stats = prev.stats;
+                toast('保存失败，已恢复原设置');
+                return;
+            }
             box.remove();
             setView('menu');
             toast('已保存');
@@ -1613,7 +1739,7 @@ function confirmSheet(text, okLabel = '删除') {
         `, pick => {
             closeSheet();
             resolve(pick === 'yes');
-        });
+        }, '', () => resolve(false));
     });
 }
 
@@ -1621,18 +1747,12 @@ function charOf(id) {
     return (ctx().characters || []).find(char => char.avatar === id) || null;
 }
 
-/** 进入编辑：先用原生导出函数把表单填成这个人，再开原生右面板 */
-/** 正在编辑的角色下标（原生面板改的是「当前角色」） */
-let editingCharIndex = -1;
-
-/** 原生编辑页收起前，把它上面的收藏 ★ / 名字同步回本地角色对象，回列表立刻就是新状态 */
-function syncEditorStateToLocal() {
+/** 原生编辑页收起前，把它上面的收藏 ★ / 名字同步回**这次打开的角色**。
+ *  按 avatar 找对象，不用数组下标（下标会因删除/重排变化，旧下标会写到别人身上）。 */
+function syncEditorStateToLocal(avatar) {
     const form = document.getElementById('rm_ch_create_block');
     if (!form || getComputedStyle(form).display === 'none') return;
-    const c = ctx();
-    const chars = c.characters || [];
-    const index = editingCharIndex >= 0 ? editingCharIndex : Number(c.characterId);
-    const char = chars[index];
+    const char = charOf(avatar);
     if (!char) return;
     const fav = document.getElementById('favorite_button');
     if (fav) char.fav = fav.classList.contains('fav_on');
@@ -1646,12 +1766,12 @@ function enterCharEdit(id, { keepSheet = false } = {}) {
         toast('找不到这个角色');
         return;
     }
-    editingCharIndex = index;
     // 我们的界面继续盖着，等编辑表单切好了再一起露出来（否则中间会看到原生背景）
     const handle = openDrawerFromMenu('rightNavHolder', charOf(id)?.name || '角色编辑', {
         deferHide: true,
         // 进来时 ⋯ 菜单还开着，等面板露出来再收菜单，别让列表先冒一下
         onRevealed: keepSheet ? () => closeSheet() : null,
+        onBeforeRestore: () => syncEditorStateToLocal(id),
     });
     if (!handle) return;
 
@@ -1659,6 +1779,7 @@ function enterCharEdit(id, { keepSheet = false } = {}) {
     const started = performance.now();
     let tries = 0;
     const attempt = () => {
+        if (!handle.isActive()) return;
         tries += 1;
         try {
             select_selected_character(index);
@@ -1666,10 +1787,11 @@ function enterCharEdit(id, { keepSheet = false } = {}) {
             console.warn('[WB] 切到编辑表单失败', error);
         }
         requestAnimationFrame(() => {
+            if (!handle.isActive()) return;
             const form = document.getElementById('rm_ch_create_block');
             const ready = form && getComputedStyle(form).display !== 'none';
             if (ready || tries >= 6 || performance.now() - started > 1500) {
-                requestAnimationFrame(() => handle.reveal());
+                requestAnimationFrame(() => { if (handle.isActive()) handle.reveal(); });
             } else {
                 setTimeout(attempt, 90);
             }
@@ -1691,6 +1813,7 @@ async function enterPersonaEdit(id) {
     const started = performance.now();
     let tries = 0;
     const attempt = async () => {
+        if (!handle.isActive()) return;
         tries += 1;
         const node = document.querySelector(`#user_avatar_block .avatar-container[data-avatar-id="${CSS.escape(id)}"]`);
         if (node) {
@@ -1699,7 +1822,9 @@ async function enterPersonaEdit(id) {
             // 原生人设列表分页，不在当前页就点不到 —— 直接用它自己的 setUserAvatar
             try { await setUserAvatar(id, { navigateToCurrent: false }); } catch { /* 忽略 */ }
         }
+        if (!handle.isActive()) return;
         requestAnimationFrame(() => {
+            if (!handle.isActive()) return;
             const form = document.querySelector('#PersonaManagement .persona_management_current_persona');
             const ready = form && form.offsetHeight > 40 && form.innerText.trim().length > 0;
             if (ready || tries >= 8 || performance.now() - started > 2000) {
@@ -1708,7 +1833,7 @@ async function enterPersonaEdit(id) {
                 document.body.classList.add('wb-persona-edit');
                 stripPersonaChrome();
                 // 只留「当前人设」往下：标题行/统计按钮/版本号/返回列表全部不抄
-                requestAnimationFrame(() => handle.reveal());
+                requestAnimationFrame(() => { if (handle.isActive()) handle.reveal(); });
             } else {
                 setTimeout(attempt, 90);
             }
@@ -1794,6 +1919,11 @@ async function deleteChar(id) {
         const arr = ctx().characters || [];
         const index = arr.findIndex(item => item.avatar === id);
         if (index >= 0) arr.splice(index, 1);
+        // 清掉只属于这个角色的扩展数据；按 chat key 的收藏/卡片装饰也随之失效
+        const wb = wbSettings();
+        if (wb.chars) delete wb.chars[id];
+        purgeChatDecorKeys(wb, key => key.startsWith(`c:${id}::`));
+        try { ctx().saveSettingsDebounced?.(); } catch { /* 忽略 */ }
         setView('chars');
         toast('已删除');
     } catch (error) {
@@ -1853,14 +1983,28 @@ function markCurrentPersona(id) {
     }
 }
 
-function renamePersona(id) {
+async function renamePersona(id) {
     const name = personaName(id);
     askName('重命名用户', name, async next => {
         if (!next || next === name) return;
         const c = ctx();
         if (!c.powerUserSettings.personas) c.powerUserSettings.personas = {};
+        const wasCurrent = String(c.user_avatar || '') === String(id);
         c.powerUserSettings.personas[id] = next;
-        try { c.saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        // 当前用户改名时，酒馆的 name1 不会自己从 personas 映射更新；走原生 setUserName
+        if (wasCurrent) setUserName(next, { toastPersonaNameChange: false });
+        const saved = await saveSettingsConfirmed();
+        if (!saved) {
+            c.powerUserSettings.personas[id] = name;
+            if (wasCurrent) setUserName(name, { toastPersonaNameChange: false });
+            toast('重命名失败');
+            return;
+        }
+        try {
+            const renamedEvent = c.eventTypes?.PERSONA_RENAMED || c.event_types?.PERSONA_RENAMED;
+            if (renamedEvent) await c.eventSource.emit(renamedEvent, { avatarId: id, oldName: name, newName: next });
+        } catch { /* 其它监听者失败不影响已保存的改名 */ }
+        try { await getUserAvatars(true, id); } catch { /* 原生面板没开时渲染失败可忽略 */ }
         setView('people');
         toast('已重命名');
     });
@@ -1890,7 +2034,36 @@ async function duplicatePersona(id) {
         const store = peopleStore();
         if (store.assign[id]) store.assign[newId] = store.assign[id];
         if (store.following[id]) store.following[newId] = store.following[id];
-        try { c.saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        const saved = await saveSettingsConfirmed();
+        if (!saved) {
+            // 设置没落盘：撤销内存条目并删掉刚上传的头像，别留下没有主人的文件/僵尸用户
+            delete c.powerUserSettings.personas[newId];
+            if (desc) delete c.powerUserSettings.persona_descriptions[newId];
+            delete store.assign[newId];
+            delete store.following[newId];
+            try {
+                await fetch('/api/avatars/delete', {
+                    method: 'POST',
+                    headers: c.getRequestHeaders(),
+                    body: JSON.stringify({ avatar: newId }),
+                });
+            } catch { /* 清理失败不覆盖原始错误提示 */ }
+            toast('复制失败');
+            return;
+        }
+        try {
+            const createdEvent = c.eventTypes?.PERSONA_CREATED || c.event_types?.PERSONA_CREATED;
+            if (createdEvent) {
+                await c.eventSource.emit(createdEvent, {
+                    avatarId: newId,
+                    name: copyName,
+                    description: c.powerUserSettings.persona_descriptions?.[newId]?.description || '',
+                    title: c.powerUserSettings.persona_descriptions?.[newId]?.title || '',
+                    duplicatedFromAvatarId: id,
+                });
+            }
+        } catch { /* 忽略其它监听者异常 */ }
+        try { await getUserAvatars(true, newId); } catch { /* 原生面板没开可忽略 */ }
         setView('people');
         toast('已复制一份');
     } catch (error) {
@@ -1904,6 +2077,7 @@ async function deletePersona(id) {
     if (!(await confirmSheet(`确定删除「${esc(name)}」？<br>头像文件会一起删掉。`, '删除'))) return;
     const c = ctx();
     const pu = c.powerUserSettings || {};
+    const wasCurrent = String(c.user_avatar || '') === String(id);
     try {
         const response = await fetch('/api/avatars/delete', {
             method: 'POST',
@@ -1915,9 +2089,37 @@ async function deletePersona(id) {
         if (pu.persona_descriptions) delete pu.persona_descriptions[id];
         if (pu.default_persona === id) pu.default_persona = null;
         if (c.chatMetadata?.persona === id) delete c.chatMetadata.persona;
-        try { c.saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        // 清掉扩展里只属于这个用户的装饰/分组/关注/排序记录
+        const wb = wbSettings();
+        if (wb.chars) delete wb.chars[id];
+        const people = peopleStore();
+        delete people.assign[id];
+        delete people.following[id];
+        delete people.lastUsed[id];
+        // 本地状态已删：先把用户列表重画，界面立刻消失，不等后面的网络保存/原生列表刷新
         setView('people');
-        toast('已删除');
+        // 删除的是当前用户：像原生一样立刻选一个替代用户，别让 user_avatar/name1 继续指向已删文件
+        let replacement = '';
+        if (wasCurrent) {
+            const remaining = Object.keys(pu.personas || {});
+            if (pu.default_persona && pu.personas?.[pu.default_persona]) replacement = pu.default_persona;
+            else replacement = remaining[0] || '';
+            if (replacement) {
+                try {
+                    await setUserAvatar(replacement, { toastPersonaNameChange: false, navigateToCurrent: false });
+                } catch (error) {
+                    console.warn('[WB] 切换替代用户失败', error);
+                    setUserName(personaName(replacement), { toastPersonaNameChange: false });
+                }
+            }
+        }
+        const saved = await saveSettingsConfirmed();
+        try {
+            const deletedEvent = c.eventTypes?.PERSONA_DELETED || c.event_types?.PERSONA_DELETED;
+            if (deletedEvent) await c.eventSource.emit(deletedEvent, { avatarId: id, name });
+        } catch { /* 忽略其它监听者异常 */ }
+        try { await getUserAvatars(true); } catch { /* 原生面板没开可忽略 */ }
+        toast(saved ? '已删除' : '已删除头像，但设置保存失败，请刷新页面');
     } catch (error) {
         console.warn('[WB] 删除用户失败', error);
         toast('删除失败，请用原生面板');
@@ -2069,7 +2271,9 @@ async function saveWorldSheet() {
     const extras = [...document.querySelectorAll('#wb-sheet input[name="wb-world-extra"]:checked')].map(node => node.value);
     worldDraft = null;
     closeSheet();
-    await applyPrimaryWorld(draft.id, primary);
+    // 主要世界书没保存成功时不要继续写附加世界书，否则会出现一半新一半旧却提示「已保存」
+    const primarySaved = await applyPrimaryWorld(draft.id, primary);
+    if (!primarySaved) return;
     try {
         charSetAuxWorlds(draft.key, extras);
         toast('已保存');
@@ -2116,6 +2320,7 @@ function enterGroupEdit(id) {
     const started = performance.now();
     let tries = 0;
     const attempt = () => {
+        if (!handle.isActive()) return;
         tries += 1;
         try {
             void openGroupById(String(id));
@@ -2123,9 +2328,10 @@ function enterGroupEdit(id) {
             console.warn('[WB] 打开群组编辑失败', error);
         }
         requestAnimationFrame(() => {
+            if (!handle.isActive()) return;
             const type = document.getElementById('right-nav-panel')?.dataset?.menuType;
             if (type === 'group_edit' || tries >= 8 || performance.now() - started > 2000) {
-                requestAnimationFrame(() => handle.reveal());
+                requestAnimationFrame(() => { if (handle.isActive()) handle.reveal(); });
             } else {
                 setTimeout(attempt, 120);
             }
@@ -2140,12 +2346,14 @@ function newGroup() {
     const started = performance.now();
     let tries = 0;
     const attempt = () => {
+        if (!handle.isActive()) return;
         tries += 1;
         for (const node of document.querySelectorAll('[id="rm_button_group_chats"]')) node.click();
         requestAnimationFrame(() => {
+            if (!handle.isActive()) return;
             const type = document.getElementById('right-nav-panel')?.dataset?.menuType;
             if (type === 'group_create' || type === 'group_edit' || tries >= 8 || performance.now() - started > 2000) {
-                requestAnimationFrame(() => handle.reveal());
+                requestAnimationFrame(() => { if (handle.isActive()) handle.reveal(); });
             } else {
                 setTimeout(attempt, 120);
             }
@@ -2190,6 +2398,11 @@ async function deleteGroupById(id) {
         const arr = ctx().groups || [];
         const index = arr.findIndex(item => String(item.id) === String(id));
         if (index >= 0) arr.splice(index, 1);
+        const wb = wbSettings();
+        if (wb.chars) delete wb.chars[String(id)];
+        if (wb.groupFollowing) delete wb.groupFollowing[String(id)];
+        purgeChatDecorKeys(wb, key => key.startsWith(`g:${id}::`));
+        try { ctx().saveSettingsDebounced?.(); } catch { /* 忽略 */ }
         setView('chars');
         toast('已删除');
     } catch (error) {
@@ -2251,10 +2464,11 @@ function openWorldPanel({ fromChat = false } = {}) {
     if (!handle) return;
     const started = performance.now();
     const attempt = () => {
+        if (!handle.isActive()) return;
         const select = document.getElementById('world_info');
         if (select && select.options.length) {
             enhanceWorldSelect();
-            requestAnimationFrame(() => handle.reveal());
+            requestAnimationFrame(() => { if (handle.isActive()) handle.reveal(); });
             return;
         }
         if (performance.now() - started > 2500) {
@@ -2316,24 +2530,27 @@ async function newCharacter() {
     const handle = content.classList.contains('openDrawer')
         ? null
         : openDrawerFromMenu('rightNavHolder', '新建角色', { deferHide: true });
+    const alive = () => (handle ? handle.isActive() : content.classList.contains('openDrawer'));
 
     // 同上：先立刻点原生「新建」，页面没出来再重试，出来就露
     const started = performance.now();
     let tries = 0;
     const attempt = () => {
+        if (!alive()) return;
         tries += 1;
         const nodes = [...document.querySelectorAll('[id="rm_button_create"]')];
         for (const node of nodes) node.click();
         if (!nodes.length) {
-            handle?.reveal();
+            if (alive()) handle?.reveal();
             toast('找不到新建角色按钮');
             return;
         }
         requestAnimationFrame(() => {
+            if (!alive()) return;
             const form = document.getElementById('rm_ch_create_block');
             const ready = form && getComputedStyle(form).display !== 'none';
             if (ready || tries >= 6 || performance.now() - started > 1500) {
-                requestAnimationFrame(() => handle?.reveal());
+                requestAnimationFrame(() => { if (alive()) handle?.reveal(); });
                 watchCreateDone();
             } else {
                 setTimeout(attempt, 90);
@@ -2774,15 +2991,19 @@ document.addEventListener('click', event => {
     event.stopPropagation();
 }, true);
 
+let drawerFlowSeq = 0;
+
 /** 打开原生抽屉期间先把自己的界面藏起来，关掉抽屉再露出来 */
 /**
  * 打开原生抽屉期间先把自己的界面藏起来，关掉抽屉再露出来。
  * deferHide：抽屉先开、我们的界面继续盖在上面，等调用方把面板内容准备好再一起切换
  *   （用在「进入编辑 / 新建角色」这种开抽屉后还要点一下原生按钮才显示对的页面，
  *    否则中间会露出原生背景，时间比直接闪一下还长）。
- * 返回 { reveal }：调用方准备好后调它，同一帧里藏我们、露面板。
+ * 返回 { reveal, isActive }：调用方准备好后调 reveal；抽屉关掉或又开了别的抽屉后 isActive() 变 false，
+ * 轮询/重试流程必须立刻停下，不能再操作原生状态或改 #wb-app 的显示。
+ * onBeforeRestore 只给「关抽屉前需要把原生表单状态同步回来」的调用方使用。
  */
-function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onRevealed = null, fromChat = false } = {}) {
+function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onRevealed = null, fromChat = false, onBeforeRestore = null } = {}) {
     const root = app();
 
     if (!openNativeDrawer(drawerId)) {
@@ -2790,6 +3011,9 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
         return null;
     }
 
+    const token = ++drawerFlowSeq;
+    let closed = false;
+    let revealTimer = 0;
     const bar = panelBar();
     bar.querySelector('.wb-page-title').textContent = label;
     bar.classList.toggle('is-pending', deferHide);
@@ -2797,8 +3021,15 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     let revealed = !deferHide;
     if (!deferHide && root) root.style.display = 'none';
 
+    let revealedNotified = false;
+    const notifyRevealed = () => {
+        if (revealedNotified) return;
+        revealedNotified = true;
+        try { onRevealed?.(); } catch (error) { console.warn('[WB] reveal 回调失败', error); }
+    };
+    const isActive = () => !closed && token === drawerFlowSeq;
     const reveal = () => {
-        if (revealed) return;
+        if (revealed || !isActive()) return;
         revealed = true;
         bar.classList.remove('is-pending');
         document.getElementById('right-nav-panel')?.classList.remove('wb-panel-pending');
@@ -2806,18 +3037,30 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
         // 直接 display:none 在手机上偶发一帧空白（60Hz 下很难复现，17fps 录屏抓不到），
         // 改成 120ms 淡出，面板已经在下面画好，视觉上没有断层
         root.classList.add('wb-reveal');
-        setTimeout(() => {
+        revealTimer = setTimeout(() => {
+            revealTimer = 0;
+            if (!isActive()) return;
             root.style.display = 'none';
             root.classList.remove('wb-reveal');
             // 弹层（比如角色 ⋯ 菜单）等面板真的露出来后再收，避免中间露出列表
-            try { onRevealed?.(); } catch (error) { console.warn('[WB] reveal 回调失败', error); }
+            notifyRevealed();
         }, 120);
     };
 
     const viewBefore = state.view;
     const restore = () => {
-        // 先把编辑页上的收藏/名字同步回本地，列表马上就是新状态，不用等服务器
-        syncEditorStateToLocal();
+        closed = true;
+        if (token === drawerFlowSeq) drawerFlowSeq += 1;
+        if (revealTimer) {
+            clearTimeout(revealTimer);
+            revealTimer = 0;
+        }
+        // 还没淡出完用户就把抽屉关了：取消定时器，否则它到点后会把刚恢复的 #wb-app 再设成 display:none
+        root?.classList.remove('wb-reveal');
+        // 淡出没走完就被关：调用方托付在 reveal 后收掉的弹层也要收尾，不能把 ⋯ 菜单留在恢复后的列表上
+        notifyRevealed();
+        // 只在调用方确实是「角色原生编辑」时，才把编辑页上的收藏/名字同步回对应的角色
+        try { onBeforeRestore?.(); } catch (error) { console.warn('[WB] 关闭前同步失败', error); }
         teardownWorldSelect();
         document.body.classList.remove('wb-panel-open', 'wb-persona-edit');
         updateMode();
@@ -2859,7 +3102,7 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     }
     // MutationObserver 已经盯着抽屉；只有拿不到 openDrawer 节点时才用轮询兜底
     if (!mo) timer = setInterval(() => { if (!openDrawerContent()) finish(); }, 120);
-    return { reveal };
+    return { reveal, isActive };
 }
 
 
@@ -2959,10 +3202,21 @@ function pickImageFile() {
         input.accept = 'image/*';
         input.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
         document.body.appendChild(input);
-        input.addEventListener('change', () => {
-            resolve(input.files?.[0] || null);
+        let settled = false;
+        const finish = file => {
+            if (settled) return;
+            settled = true;
             input.remove();
-        });
+            resolve(file);
+        };
+        input.addEventListener('change', () => finish(input.files?.[0] || null));
+        // 取消文件选择时现代浏览器会发 cancel；旧内核靠焦点回来兜底，避免 Promise 永不结束
+        input.addEventListener('cancel', () => finish(null));
+        window.addEventListener('focus', () => {
+            setTimeout(() => {
+                if (!settled && !input.files?.length) finish(null);
+            }, 400);
+        }, { once: true });
         input.click();
     });
 }
@@ -3289,7 +3543,7 @@ function closeSheet() {
     document.getElementById('wb-sheet')?.remove();
 }
 
-function showSheet(html, onPick, panelClass = '') {
+function showSheet(html, onPick, panelClass = '', onMaskDismiss = null) {
     closeSheet();
     const sheet = document.createElement('div');
     sheet.id = 'wb-sheet';
@@ -3298,6 +3552,7 @@ function showSheet(html, onPick, panelClass = '') {
     sheet.addEventListener('click', event => {
         if (event.target.classList.contains('wb-sheet-mask')) {
             closeSheet();
+            try { onMaskDismiss?.(); } catch (error) { console.warn('[WB] 弹层关闭回调失败', error); }
             return;
         }
         const row = event.target.closest('[data-pick]');
@@ -3511,8 +3766,13 @@ async function deleteChat(item) {
             body: JSON.stringify(body),
         });
         if (!response.ok) throw new Error(`${response.status}`);
+        // 对话文件已删：收藏和卡片装饰按 chat key 存的也一起清掉，避免成为永远对不上的孤儿数据
+        const wb = wbSettings();
+        delete wb.favorites[item.key];
+        delete wb.cards[item.key];
+        try { c.saveSettingsDebounced?.(); } catch { /* 忽略 */ }
+        await refresh(true);
         toast('已删除');
-        void refresh(true);
     } catch (error) {
         console.warn('[WB] 删除对话失败', error);
         toast('删除失败');
@@ -3932,7 +4192,7 @@ async function openChat(item) {
         state.home = false;
         updateChat();
         openingChat = null;
-        leavingChat = false;
+        cancelLeavingChat();
         updateMode();
         if (document.body.classList.contains('wb-chat')) {
             const chatUi = currentChatUi();
@@ -3962,7 +4222,7 @@ function updateMode() {
     const root = app();
     // 正在从对话页退出（preShowFeed 之后、ST 还没清完）时别把它藏回去，否则会闪一下原生界面
     const showApp = emptyChat || leavingChat;
-    if (emptyChat) leavingChat = false;
+    if (emptyChat) cancelLeavingChat();
     // 原生面板开着的时候绝对不能把我们的界面放出来（会盖住面板 = 一帧列表/原生页）
     const panelOpen = document.body.classList.contains('wb-panel-open');
     if (root) {
@@ -4050,6 +4310,20 @@ function syncPlaceholder() {
 
 /** 退出对话前先把我们的界面顶上来：否则 ST 关对话时会先露出原生首页（welcomePanel），闪一下 */
 let leavingChat = false;
+let leavingChatTimer = 0;
+
+function isChatGenerationBusy() {
+    // isSendPress 就是原生 closeCurrentChat 拒绝关闭时检查的那个标志；DOM 标志作为流式帧兜底
+    return isSendPress === true || document.body.dataset.generating === 'true' || document.body.dataset.swiping === 'true';
+}
+
+function cancelLeavingChat() {
+    leavingChat = false;
+    if (leavingChatTimer) {
+        clearTimeout(leavingChatTimer);
+        leavingChatTimer = 0;
+    }
+}
 
 /** 过渡期间的一块白幕：比 #wb-app 低一层、比原生界面高一层，保证中间永远不露原生像素 */
 function showCurtain() {
@@ -4094,7 +4368,11 @@ function releaseBootChatHold() {
 
 function preShowFeed() {
     leavingChat = true;
-    setTimeout(() => { leavingChat = false; }, 2000);
+    clearTimeout(leavingChatTimer);
+    leavingChatTimer = setTimeout(() => {
+        leavingChatTimer = 0;
+        leavingChat = false;
+    }, 2000);
     showCurtain();
     const root = app();
     if (root) root.style.display = '';
@@ -4107,9 +4385,18 @@ function preShowFeed() {
     if (!pendingMenuView && state.view === 'feed') persistUiPage('feed');
 }
 
+/** 关闭当前对话。生成/滑动生成中原生 closeCurrentChat 会拒绝关闭，
+ *  所以这里必须先拒绝，不能提前把首页/菜单露到还在生成的聊天上面。
+ *  仍然走原生按钮的 click，让其它监听原生关闭事件的逻辑照常收到通知。 */
 function closeChatNow() {
+    if (isChatGenerationBusy()) {
+        toast('正在生成，请先停止生成');
+        return false;
+    }
+    if (leavingChat) return false;
     preShowFeed();
     document.getElementById('option_close_chat')?.click();
+    return true;
 }
 
 const IDLE_MENUS = ['options', 'extensionsMenu'];
@@ -4396,6 +4683,10 @@ let pendingMenuView = false;
 let pendingMenuLeft = false;
 
 function openWeBlogMenu() {
+    if (isChatGenerationBusy()) {
+        toast('正在生成，请先停止生成');
+        return;
+    }
     // 从聊天页点 ＋ 进来的：记住当前对话，菜单页的 ‹ 要能回到聊天
     if (document.body.classList.contains('wb-chat')) {
         const c = ctx();
@@ -4410,7 +4701,13 @@ function openWeBlogMenu() {
     }
     pendingMenuView = true;
     pendingMenuLeft = false;
-    closeChatNow();
+    if (!closeChatNow()) {
+        // 原生拒绝关闭（还有生成/保存流程没结束）：撤销这次跳菜单的状态
+        pendingMenuView = false;
+        pendingMenuLeft = false;
+        state.menuReturnChat = null;
+        return;
+    }
     // 兜底：1s 后如果还停在别的页，直接切过去
     setTimeout(() => {
         const left = pendingMenuLeft;
@@ -6834,7 +7131,9 @@ function wireEvents() {
     // 任何入口点「关闭对话」都先把自己的界面顶上来（自己的 ‹ 和菜单之外，
     // ST 原生菜单/抽屉里的关闭按钮也走这条），避免中间露出原生首页
     document.addEventListener('click', event => {
-        if (event.target instanceof Element && event.target.closest('#option_close_chat')) preShowFeed();
+        if (!(event.target instanceof Element) || !event.target.closest('#option_close_chat')) return;
+        // 生成中这次点击会被原生 closeCurrentChat 拒绝：别提前露主界面，否则会盖在还在生成的聊天上
+        if (!isChatGenerationBusy()) preShowFeed();
     }, true);
 
     // 收起态的菜单：点外面收起，点菜单条目后也收（先让条目自己的点击处理跑完）
