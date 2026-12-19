@@ -104,7 +104,11 @@ function updateViewportHeight() {
             lastViewportHeight = height;
             document.body.style.setProperty('--wb-vh', `${height}px`);
             // 只有键盘/地址栏真的改变了可视高度才需要把编辑框滚回视野；visualViewport.scroll 不反复排任务
-            if (document.body.classList.contains('wb-editing-floor')) scheduleEditReveal();
+            if (document.body.classList.contains('wb-editing-floor')) {
+                // 同一帧先摆一次，不让用户干等；柏宝箱的滚动回滚跑完后再补一次最终位置
+                revealEditFloor();
+                scheduleEditReveal();
+            }
         }
     });
 }
@@ -5558,7 +5562,7 @@ function scheduleEditReveal() {
     editRevealTimer = setTimeout(() => {
         editRevealTimer = 0;
         revealEditFloor();
-    }, 280);
+    }, 190);
 }
 
 function revealEditFloor() {
