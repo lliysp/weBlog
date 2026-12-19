@@ -3255,17 +3255,30 @@ function pickImageFile() {
         const finish = file => {
             if (settled) return;
             settled = true;
+            clearTimeout(focusTimer);
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('focus', onFocus);
             input.remove();
             resolve(file);
         };
         input.addEventListener('change', () => finish(input.files?.[0] || null));
-        // 取消文件选择时现代浏览器会发 cancel；旧内核靠焦点回来兜底，避免 Promise 永不结束
+        // 取消文件选择时现代浏览器会发 cancel
         input.addEventListener('cancel', () => finish(null));
-        window.addEventListener('focus', () => {
-            setTimeout(() => {
+        // 旧内核没有 cancel：只有确实因打开选择器失焦、再回到页面且迟迟没有 change 才兜底。
+        // 不能无条件监听 focus + 400ms：部分手机刚点上传就会派发 focus/控件回填很慢，
+        // 会被当成取消并移除 input，表现就是「选了图但没上传」。
+        let blurred = false;
+        let focusTimer = 0;
+        const onBlur = () => { blurred = true; };
+        const onFocus = () => {
+            if (!blurred) return;
+            clearTimeout(focusTimer);
+            focusTimer = setTimeout(() => {
                 if (!settled && !input.files?.length) finish(null);
-            }, 400);
-        }, { once: true });
+            }, 1800);
+        };
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('focus', onFocus);
         input.click();
     });
 }
@@ -3333,7 +3346,8 @@ function registerUploadedImage(url) {
     store.uploadedImages[url] = Date.now();
     // 新上传的文件先按「待核对」处理：落盘/入内存后若仍有引用，核对时会自动移出回收站；
     // 若保存失败或调用方没用上，就由回收流程清掉，避免产生新的孤儿文件。
-    queueDeletedImages(url, { trusted: true });
+    // 新文件先按疑似孤儿登记；会话级图片可能在核对前就切走，所以默认也带全聊天扫描，避免误删刚上传的图
+    queueDeletedImages(url, { trusted: true, scanChats: true });
     if (changed) {
         try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
     }
