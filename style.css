@@ -1391,13 +1391,6 @@
         display: none !important;
     }
 
-    /* 长对话里点编辑框定位光标时，浏览器不该为了一个光标把几百楼一起重新排版/重绘：
-       编辑期间让离屏楼层跳过渲染（正在编辑的那楼保留正常渲染）。 */
-    body.wb-chat.wb-editing-floor #chat .mes:not(.wb-editing) {
-        content-visibility: auto;
-        contain-intrinsic-size: auto 180px;
-    }
-
     body.wb-chat #chat .mes .mes_block {
         padding: 0 !important;
         /* ST 给 .mes_block 设了 overflow-x:hidden / overflow-y:clip，
@@ -6454,7 +6447,8 @@ body.wb #wb-chat-opening .wb-co-sub {
 }
 
 /* ---------- 触摸响应 ---------- */
-body.wb #wb-app {
+body.wb #wb-app,
+body.wb #chat {
     touch-action: manipulation;
 }
 

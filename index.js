@@ -91,26 +91,22 @@ function isMobile() {
     return window.matchMedia(MOBILE_MQ).matches;
 }
 
-/** 手机地址栏会吃掉 100vh：用 visualViewport 量真实可见高度写进 --wb-vh。
- *  键盘弹出时 visualViewport 会连续几十帧变化；以前每帧都改 --wb-vh 并滚动编辑框，
- *  会让整页在光标刚出现时跟着连续重排。这里合并到变化停止后再应用一次。 */
+/** 手机地址栏会吃掉 100vh：用 visualViewport 量真实可见高度写进 --wb-vh */
 let lastViewportHeight = 0;
-let viewportTimer = 0;
+let viewportRaf = 0;
 let editRevealTimer = 0;
 function updateViewportHeight() {
-    if (viewportTimer) clearTimeout(viewportTimer);
-    viewportTimer = setTimeout(() => {
-        viewportTimer = 0;
+    if (viewportRaf) return;
+    viewportRaf = requestAnimationFrame(() => {
+        viewportRaf = 0;
         const height = Math.round(window.visualViewport?.height || window.innerHeight);
-        if (height <= 0 || height === lastViewportHeight) return;
-        lastViewportHeight = height;
-        document.body.style.setProperty('--wb-vh', `${height}px`);
-        // 键盘落定后只检查一次可见性；需要时等柏宝箱的 0/50/160ms 回滚结束再补一次校正
-        if (document.body.classList.contains('wb-editing-floor')) {
-            revealEditFloor();
-            scheduleEditReveal();
+        if (height > 0 && height !== lastViewportHeight) {
+            lastViewportHeight = height;
+            document.body.style.setProperty('--wb-vh', `${height}px`);
+            // 只有键盘/地址栏真的改变了可视高度才需要把编辑框滚回视野；visualViewport.scroll 不反复排任务
+            if (document.body.classList.contains('wb-editing-floor')) scheduleEditReveal();
         }
-    }, 90);
+    });
 }
 
 function esc(value) {
@@ -5562,7 +5558,7 @@ function scheduleEditReveal() {
     editRevealTimer = setTimeout(() => {
         editRevealTimer = 0;
         revealEditFloor();
-    }, 190);
+    }, 280);
 }
 
 function revealEditFloor() {
@@ -6777,14 +6773,15 @@ function wireEvents() {
         if (editor instanceof Element && editor.id === 'curEditTextarea') {
             const mes = editor.closest('.mes');
             if (mes && !document.body.classList.contains('wb-editing-floor')) watchEditTarget(mes);
+            scheduleEditReveal();
         }
     }, true);
-    // 真机第一次 tap 落在底部评论输入框上偶尔不会留下焦点：直接点击它时若仍未聚焦就补一次；
+    // 真机第一次 tap 落在 textarea 上偶尔不会留下焦点：直接点击输入框时若仍未聚焦就补一次；
     // 这是用户手势，柏宝箱会按“直接聚焦意图”放行，不会绕过它禁止自动弹出的设置。
     document.addEventListener('click', event => {
         const target = event.target;
         if (!(target instanceof HTMLTextAreaElement)) return;
-        if (target.id !== 'send_textarea') return;
+        if (target.id !== 'send_textarea' && target.id !== 'curEditTextarea') return;
         if (document.activeElement === target) return;
         try {
             target.focus({ preventScroll: true });
@@ -6792,6 +6789,20 @@ function wireEvents() {
             target.focus();
         }
     }, true);
+    // 编辑框刚打开时酒馆的 focus() 会被柏宝箱自动弹键盘规则拦掉，编辑器仍是失焦态。
+    // 第一下点文字中间如果等到 pointerup/click 才聚焦，focus() 只会沿用酒馆设在文末的光标，
+    // 这一下就只完成“聚焦”而没落到手指位置。这里在 pointerdown 冒泡阶段（柏宝箱已记录直接点击意图）先聚焦，
+    // 让同一击的浏览器默认行为把光标放到点中的字位。
+    document.addEventListener('pointerdown', event => {
+        const target = event.target;
+        if (!(target instanceof HTMLTextAreaElement) || target.id !== 'curEditTextarea') return;
+        if (document.activeElement === target) return;
+        try {
+            target.focus({ preventScroll: true });
+        } catch {
+            target.focus();
+        }
+    }, false);
 
     // 用户在「用户设置 · 主题颜色」里改颜色时，ST 会写 html 的 style，这里跟着刷新正文颜色
     let textColorRaf = 0;
