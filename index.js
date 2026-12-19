@@ -3980,6 +3980,9 @@ function updateMode() {
             if (!pendingMenuLeft && state.view !== 'menu') setView('menu');
         } else if (state.returningChat) {
             if (state.view !== 'menu') setView('menu');
+        } else if (state.view === 'menu') {
+            // 从聊天页 ＋ 进菜单后，酒馆真正关闭对话可能晚于 pendingMenuView 的 1s 兜底；
+            // 用户当前明确停在菜单页，迟到的空对话状态不能把他踢回首页。
         } else if (state.view !== 'feed') {
             // 只有「刚刚从聊天页退出来」才强制回首页；用户本来就在菜单/用户/角色页时，
             // ST 的 CHAT_CHANGED 或 #chat 变动触发的 updateMode 不能把他踢回首页。
@@ -4099,9 +4102,11 @@ function preShowFeed() {
     if (root) root.style.display = '';
     if (pendingMenuView) {
         if (!pendingMenuLeft && state.view !== 'menu') setView('menu');
+    } else if (state.view === 'menu') {
+        // 用户已经主动进了菜单页（或关闭对话比 1s 兜底慢）：这次是有意关聊天，不要把菜单页打回首页。
     } else if (state.view !== 'feed') setView('feed');
     else renderFeed();
-    if (!pendingMenuView) persistUiPage('feed');
+    if (!pendingMenuView && state.view === 'feed') persistUiPage('feed');
 }
 
 function closeChatNow() {
