@@ -2861,7 +2861,9 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     }
     // MutationObserver 已经盯着抽屉；只有拿不到 openDrawer 节点时才用轮询兜底
     if (!mo) timer = setInterval(() => { if (!openDrawerContent()) finish(); }, 120);
-    safetyTimer = setTimeout(finish, 60000);
+    // 60s 安全兜底只用于「抽屉其实已经没了但观察器没收到」的情况；
+    // 用户还在扩展页里等更新时抽屉仍然开着，绝不能主动 finish 把人赶回菜单。
+    safetyTimer = setTimeout(() => { if (!openDrawerContent()) finish(); }, 60000);
     return { reveal };
 }
 
