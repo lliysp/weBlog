@@ -91,24 +91,26 @@ function isMobile() {
     return window.matchMedia(MOBILE_MQ).matches;
 }
 
-/** 手机地址栏会吃掉 100vh：用 visualViewport 量真实可见高度写进 --wb-vh */
+/** 手机地址栏会吃掉 100vh：用 visualViewport 量真实可见高度写进 --wb-vh。
+ *  键盘弹出时 visualViewport 会连续几十帧变化；以前每帧都改 --wb-vh 并滚动编辑框，
+ *  会让整页在光标刚出现时跟着连续重排。这里合并到变化停止后再应用一次。 */
 let lastViewportHeight = 0;
-let viewportRaf = 0;
-let editPositionTimer = 0;
+let viewportTimer = 0;
 let editRevealTimer = 0;
 function updateViewportHeight() {
-    if (viewportRaf) return;
-    viewportRaf = requestAnimationFrame(() => {
-        viewportRaf = 0;
+    if (viewportTimer) clearTimeout(viewportTimer);
+    viewportTimer = setTimeout(() => {
+        viewportTimer = 0;
         const height = Math.round(window.visualViewport?.height || window.innerHeight);
-        if (height > 0 && height !== lastViewportHeight) {
-            lastViewportHeight = height;
-            document.body.style.setProperty('--wb-vh', `${height}px`);
-            // 正常已在进编辑时提前摆好，这里只是检查（已可见就零滚动）；只有用户点得太快、
-            // 预定位被打断时才走一次 190ms 后的兜底校正。
-            if (document.body.classList.contains('wb-editing-floor') && !revealEditFloor()) scheduleEditReveal();
+        if (height <= 0 || height === lastViewportHeight) return;
+        lastViewportHeight = height;
+        document.body.style.setProperty('--wb-vh', `${height}px`);
+        // 键盘落定后只检查一次可见性；需要时等柏宝箱的 0/50/160ms 回滚结束再补一次校正
+        if (document.body.classList.contains('wb-editing-floor')) {
+            revealEditFloor();
+            scheduleEditReveal();
         }
-    });
+    }, 90);
 }
 
 function esc(value) {
@@ -5511,7 +5513,8 @@ function syncFootCounts(mesNodes = null) {
 }
 
 /** 编辑态只跟着原生编辑框自身走：不管入口是赞/菜单/三击/插件直接点 .mes_edit，
- *  只要 #curEditTextarea 出现就给所在楼层加 wb-editing；不搬按钮排。 */
+ *  只要 #curEditTextarea 出现就给所在楼层加 wb-editing；不搬按钮排。
+ *  键盘弹出时只把编辑框带回可见区（下面 scheduleEditReveal）。 */
 let editSyncRaf = 0;
 let editWatchMes = null;
 let editWatchNode = null;
@@ -5547,11 +5550,25 @@ function scheduleEditModeSync() {
     });
 }
 
-function editRevealGeometry() {
+function clearEditReveal() {
+    if (editRevealTimer) clearTimeout(editRevealTimer);
+    editRevealTimer = 0;
+}
+
+/** 键盘开合会触发多次 visualViewport resize；等柏宝箱滚动守卫的 0/50/160ms 回滚都跑完再把编辑框滚回视野 */
+function scheduleEditReveal() {
+    clearEditReveal();
+    if (!document.body.classList.contains('wb-editing-floor')) return;
+    editRevealTimer = setTimeout(() => {
+        editRevealTimer = 0;
+        revealEditFloor();
+    }, 190);
+}
+
+function revealEditFloor() {
     const chat = document.getElementById('chat');
-    const editMes = chat?.querySelector('.mes.wb-editing');
-    const editor = editMes?.querySelector('#curEditTextarea');
-    if (!chat || !editor) return null;
+    const editor = chat?.querySelector('.mes.wb-editing #curEditTextarea');
+    if (!chat || !editor || document.activeElement !== editor) return;
     const chatRect = chat.getBoundingClientRect();
     const barBottom = document.getElementById('wb-chatbar')?.getBoundingClientRect().bottom || 0;
     const availTop = Math.max(chatRect.top, barBottom) + 12;
@@ -5563,58 +5580,19 @@ function editRevealGeometry() {
         ? sendForm.getBoundingClientRect() : null;
     const composerTop = Math.max(barRect?.height ? barRect.top : 0, formRect?.height ? formRect.top : 0);
     const availBottom = Math.min(chatRect.bottom, composerTop || chatRect.bottom) - 12;
-    if (availBottom <= availTop) return null;
-    const row = editMes.querySelector('.mes_edit_buttons');
-    const rowRect = row && row.getClientRects().length ? row.getBoundingClientRect() : null;
-    const editorRect = editor.getBoundingClientRect();
-    const groupTop = rowRect && rowRect.height > 0 ? Math.min(rowRect.top, editorRect.top) : editorRect.top;
-    return { chat, editor, availTop, availBottom, groupTop, groupBottom: editorRect.bottom };
-}
-
-/** 把「按钮排 + 编辑框」放好。alignTop=true 用于刚进编辑时先摆到顶部栏下方；
- *  alignTop=false 只做可见性检查/兜底，已经完整露出时不滚动。返回 true 表示整组已可见。 */
-function revealEditFloor(alignTop = false) {
-    const g = editRevealGeometry();
-    if (!g) return true;
-    if (!alignTop && g.groupTop >= g.availTop && g.groupBottom <= g.availBottom) return true;
-    let delta;
-    if (alignTop || g.groupBottom - g.groupTop > g.availBottom - g.availTop) delta = g.groupTop - g.availTop;
-    else if (g.groupTop >= g.availTop && g.groupBottom > g.availBottom) delta = g.groupBottom - g.availBottom;
-    else delta = g.groupTop - g.availTop;
-    if (Math.abs(delta) < 1) return false;
+    if (availBottom <= availTop) return;
+    const r = editor.getBoundingClientRect();
+    if (r.top >= availTop && r.bottom <= availBottom) return;
+    let delta = 0;
+    if (r.height <= availBottom - availTop) {
+        if (r.bottom > availBottom) delta = r.bottom - availBottom;
+        else if (r.top < availTop) delta = r.top - availTop;
+    } else {
+        delta = r.top - availTop;
+    }
+    if (Math.abs(delta) < 1) return;
     // 柏宝箱把 #chat.scrollTop 的 setter 在编辑期间拦掉了；scrollBy 改原生滚动位置，不走那个 setter。
-    g.chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
-    return false;
-}
-
-function clearEditPositionTimer() {
-    if (editPositionTimer) clearTimeout(editPositionTimer);
-    editPositionTimer = 0;
-}
-
-function clearEditReveal() {
-    if (editRevealTimer) clearTimeout(editRevealTimer);
-    editRevealTimer = 0;
-}
-
-/** 编辑框一出现 ST 和柏宝箱还会做一次滚动落位（柏宝箱 0/50/160ms）；等它们落定后再把整组提前挪到上方。
- *  这样用户第一次点编辑框时它已经在上半屏，键盘弹出只改变高度，不再触发任何“追着滚”的延迟。 */
-function scheduleEditPosition() {
-    clearEditPositionTimer();
-    editPositionTimer = setTimeout(() => {
-        editPositionTimer = 0;
-        if (document.body.classList.contains('wb-editing-floor')) revealEditFloor(true);
-    }, 190);
-}
-
-/** 仅当用户点得太快、预定位被打断时才用：等柏宝箱回滚结束再补一次可见性校正 */
-function scheduleEditReveal() {
-    clearEditReveal();
-    if (!document.body.classList.contains('wb-editing-floor')) return;
-    editRevealTimer = setTimeout(() => {
-        editRevealTimer = 0;
-        revealEditFloor();
-    }, 190);
+    chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
 }
 
 /** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类 */
@@ -5631,12 +5609,11 @@ function syncEditMode() {
     const editor = document.querySelector('#chat #curEditTextarea');
     const editMes = editor?.closest('.mes') || null;
     document.body.classList.toggle('wb-editing-floor', Boolean(editMes));
+    if (!editMes) clearEditReveal();
     for (const mes of document.querySelectorAll('#chat .mes.wb-editing')) {
         if (mes !== editMes) mes.classList.remove('wb-editing');
     }
     if (!editMes) {
-        clearEditPositionTimer();
-        clearEditReveal();
         // 点完 .mes_edit 后 ST 可能还要等上一楼提交完才插编辑框；先保留 watcher，别提前清掉
         if (editOpenDeadline && Date.now() < editOpenDeadline && editWatchMes?.isConnected) return;
         disconnectEditWatch();
@@ -5646,11 +5623,7 @@ function syncEditMode() {
     if (editWatchMes && editWatchMes !== editMes && editOpenDeadline && Date.now() < editOpenDeadline) return;
     editOpenDeadline = 0;
     observeEditSubtree(editMes);
-    if (!editMes.classList.contains('wb-editing')) {
-        editMes.classList.add('wb-editing');
-        // 等 ST/柏宝箱这次的滚动落位完，再把编辑框整组提前放到上半屏
-        scheduleEditPosition();
-    }
+    if (!editMes.classList.contains('wb-editing')) editMes.classList.add('wb-editing');
 }
 
 /** 进入原生编辑：只负责点那颗铅笔；按钮排继续留在原生 .ch_name 里由 CSS 放到编辑框上方 */
