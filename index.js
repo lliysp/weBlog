@@ -2840,12 +2840,10 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     let done = false;
     let mo = null;
     let timer = 0;
-    let safetyTimer = 0;
     const finish = () => {
         if (done) return;
         done = true;
         clearInterval(timer);
-        clearTimeout(safetyTimer);
         mo?.disconnect();
         // 面板关掉后界面立刻回来，这一下「抬手」的 click 会落到同一坐标上的我们自己的元素
         swallowClickUntil = Math.max(swallowClickUntil, Date.now() + 500);
@@ -2861,9 +2859,6 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     }
     // MutationObserver 已经盯着抽屉；只有拿不到 openDrawer 节点时才用轮询兜底
     if (!mo) timer = setInterval(() => { if (!openDrawerContent()) finish(); }, 120);
-    // 60s 安全兜底只用于「抽屉其实已经没了但观察器没收到」的情况；
-    // 用户还在扩展页里等更新时抽屉仍然开着，绝不能主动 finish 把人赶回菜单。
-    safetyTimer = setTimeout(() => { if (!openDrawerContent()) finish(); }, 60000);
     return { reveal };
 }
 
