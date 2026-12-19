@@ -1391,17 +1391,6 @@
         display: none !important;
     }
 
-    /* 编辑楼层时底部评论区无关且会占位：键盘弹出后底栏会横在编辑框上面，把正在编辑的正文盖住 */
-    body.wb-chat.wb-editing-floor #wb-inputbar,
-    body.wb-chat.wb-editing-floor #form_sheld,
-    body.wb-chat.wb-editing-floor #send_form {
-        display: none !important;
-    }
-
-    body.wb-chat.wb-editing-floor #chat {
-        padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
-    }
-
     body.wb-chat #chat .mes .mes_block {
         padding: 0 !important;
         /* ST 给 .mes_block 设了 overflow-x:hidden / overflow-y:clip，
@@ -6218,7 +6207,7 @@
     }
 
     /* 收起态：原生输入区藏起来；旧的「聊天页 #wb-inputbar display:none !important」规则要盖回去 */
-    body.wb-chat:not(.wb-composer-open):not(.wb-editing-floor) #wb-inputbar {
+    body.wb-chat:not(.wb-composer-open) #wb-inputbar {
         display: flex !important;
     }
 

@@ -5568,7 +5568,14 @@ function revealEditFloor() {
     const chatRect = chat.getBoundingClientRect();
     const barBottom = document.getElementById('wb-chatbar')?.getBoundingClientRect().bottom || 0;
     const availTop = Math.max(chatRect.top, barBottom) + 12;
-    const availBottom = chatRect.bottom - 12;
+    // 底部评论区/展开表单仍然保留，编辑框只能露在它们上方
+    const inputBar = document.getElementById('wb-inputbar');
+    const sendForm = document.getElementById('send_form');
+    const barRect = inputBar && getComputedStyle(inputBar).display !== 'none' ? inputBar.getBoundingClientRect() : null;
+    const formRect = sendForm && document.body.classList.contains('wb-composer-open') && getComputedStyle(sendForm).display !== 'none'
+        ? sendForm.getBoundingClientRect() : null;
+    const composerTop = Math.max(barRect?.height ? barRect.top : 0, formRect?.height ? formRect.top : 0);
+    const availBottom = Math.min(chatRect.bottom, composerTop || chatRect.bottom) - 12;
     if (availBottom <= availTop) return;
     const r = editor.getBoundingClientRect();
     if (r.top >= availTop && r.bottom <= availBottom) return;
@@ -5597,9 +5604,7 @@ function watchEditTarget(mes) {
 function syncEditMode() {
     const editor = document.querySelector('#chat #curEditTextarea');
     const editMes = editor?.closest('.mes') || null;
-    const wasEditing = document.body.classList.contains('wb-editing-floor');
     document.body.classList.toggle('wb-editing-floor', Boolean(editMes));
-    if (editMes && !wasEditing && document.body.classList.contains('wb-composer-open')) closeComposer();
     if (!editMes) clearEditReveal();
     for (const mes of document.querySelectorAll('#chat .mes.wb-editing')) {
         if (mes !== editMes) mes.classList.remove('wb-editing');
