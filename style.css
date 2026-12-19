@@ -1247,8 +1247,10 @@
     /* 编辑楼层时关闭滚动锚定：原生的编辑框高度（1~30vh）、weBlog 的按钮排/底部栏显隐
        会让 Chromium 在楼层变高时自动改 #chat.scrollTop，编辑前面的楼层会被直接顶到底部。
        编辑期间由 JS 先记原位置、再只在编辑框被键盘挡住时做最小滚动。 */
-    body.wb-chat.wb-editing-floor #chat {
+    body.wb-chat #chat.wb-editing-floor {
         overflow-anchor: none !important;
+        /* 编辑态样式/布局只影响滚动区内部；不要把整页（隐藏的菜单、面板等十几万节点）一起失效重排 */
+        contain: layout style;
     }
 
     body.wb-chat #chat .mes {
@@ -1283,7 +1285,7 @@
 
     /* 编辑按钮排只在编辑中显示；原生退出编辑会把内联 display 设成 none，
        这里再兜一层，防止编辑完那一排留在消息顶部 */
-    body.wb-chat #chat .mes:not(.wb-editing) .mes_edit_buttons {
+    body.wb-chat #chat .mes .mes_edit_buttons {
         display: none !important;
     }
 

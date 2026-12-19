@@ -105,7 +105,7 @@ function updateViewportHeight() {
             lastViewportHeight = height;
             document.body.style.setProperty('--wb-vh', `${height}px`);
             // 只有键盘/地址栏真的改变了可视高度才需要把编辑框滚回视野；visualViewport.scroll 不反复排任务
-            if (document.body.classList.contains('wb-editing-floor')) scheduleEditReveal();
+            if (document.getElementById('chat')?.classList.contains('wb-editing-floor')) scheduleEditReveal();
         }
     });
 }
@@ -6294,7 +6294,6 @@ let editWatchMes = null;
 let editWatchNode = null;
 let editWatchObserver = null;
 let editOpenDeadline = 0;
-let editScrollAnchor = null;
 let editAutoFocusMes = null;
 let editFocusDeadline = 0;
 let editRenderedMes = null;
@@ -6339,7 +6338,7 @@ function clearEditReveal() {
  *  先 70ms 做一次快速最小校正，避免用户干等；最后一次高度变化后 200ms
  *  （柏宝箱的 0/50/160ms 回滚都跑完）再补最终位置。连续 resize 不会把快速校正也一直往后推。 */
 function scheduleEditReveal() {
-    if (!document.body.classList.contains('wb-editing-floor')) return;
+    if (!document.getElementById('chat')?.classList.contains('wb-editing-floor')) return;
     if (!editRevealQuickTimer) {
         editRevealQuickTimer = setTimeout(() => {
             editRevealQuickTimer = 0;
@@ -6400,7 +6399,9 @@ function revealEditFloor() {
     // 编辑前面的楼层只允许向上找回落在上方的内容，不再为了把编辑框塞到键盘上面而向下滚：
     // 那会让正文在键盘展开时自己往下滑。末楼仍保留向下让位，方便继续编辑最后一条。
     let lastMes = chat.lastElementChild;
-    while (lastMes && !lastMes.matches?.('.mes')) lastMes = lastMes.previousElementSibling;
+    while (lastMes && (!lastMes.matches?.('.mes') || lastMes.classList.contains('wb-system'))) {
+        lastMes = lastMes.previousElementSibling;
+    }
     const isLastEdit = lastMes === editor.closest('.mes');
     if (delta > 0 && !isLastEdit) return;
     // 柏宝箱把 #chat.scrollTop 的 setter 在编辑期间拦掉了；scrollBy 改原生滚动位置，不走那个 setter。
@@ -6408,15 +6409,14 @@ function revealEditFloor() {
 }
 
 /** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类。
- *  同时提前记录点击前的 scrollTop 并开启 wb-editing-floor（CSS 关闭 #chat 滚动锚定），
+ *  同时提前给 #chat 开启 wb-editing-floor（CSS 关闭滚动锚定），
  *  这样楼层变高时浏览器不会先把聊天滚走，等柏宝箱的滚动守卫来抓时也已经拿到正确位置。 */
 function watchEditTarget(mes) {
     if (!(mes instanceof Element)) return;
     const chat = document.getElementById('chat');
-    editScrollAnchor = chat ? { mes, top: chat.scrollTop, restored: false } : null;
     editAutoFocusMes = mes;
     editFocusDeadline = Date.now() + 1500;
-    document.body.classList.add('wb-editing-floor');
+    chat?.classList.add('wb-editing-floor');
     observeEditSubtree(mes);
     editOpenDeadline = Date.now() + 1500;
     scheduleEditModeSync();
@@ -6432,7 +6432,8 @@ function watchEditTarget(mes) {
 function syncEditMode() {
     const editor = document.querySelector('#chat #curEditTextarea');
     const editMes = editor?.closest('.mes') || null;
-    document.body.classList.toggle('wb-editing-floor', Boolean(editMes));
+    const chat = document.getElementById('chat');
+    chat?.classList.toggle('wb-editing-floor', Boolean(editMes));
     if (!editMes) clearEditReveal();
     // 只记住/摘掉当前这一楼，长对话里不再为了同步一个类名 querySelectorAll 全部楼层
     if (editRenderedMes && editRenderedMes !== editMes) editRenderedMes.classList.remove('wb-editing');
@@ -6440,7 +6441,6 @@ function syncEditMode() {
     if (!editMes) {
         // 点完 .mes_edit 后 ST 可能还要等上一楼提交完才插编辑框；先保留 watcher，别提前清掉
         if (editOpenDeadline && Date.now() < editOpenDeadline && editWatchMes?.isConnected) return;
-        editScrollAnchor = null;
         editAutoFocusMes = null;
         editFocusDeadline = 0;
         disconnectEditWatch();
@@ -6451,13 +6451,9 @@ function syncEditMode() {
     editOpenDeadline = 0;
     observeEditSubtree(editMes);
     if (!editMes.classList.contains('wb-editing')) editMes.classList.add('wb-editing');
-    // 点击前记下的滚动位置：浏览器锚定若仍抢跑，这里在首次同步时恢复一次（只恢复一次，之后用户可自由滚）
-    if (editScrollAnchor && editScrollAnchor.mes === editMes && !editScrollAnchor.restored) {
-        editScrollAnchor.restored = true;
-        const chat = document.getElementById('chat');
-        const delta = chat ? editScrollAnchor.top - chat.scrollTop : 0;
-        if (chat && Math.abs(delta) > 1) chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
-    }
+    // 滚动锚定已经由 #chat.wb-editing-floor 的 overflow-anchor:none 在改 DOM 前关闭。
+    // 不要在这里再读/写 chat.scrollTop：那会强迫刚插入编辑框的大 DOM 立刻同步布局，
+    // 正是长对话打开编辑框时首帧额外卡顿的主要来源。点击前快照只留作诊断，不参与热路径。
     // 用户明确触发的编辑：立即把光标放进编辑框（保持 ST/柏宝箱刚设好的点击位置，不重置到文末）
     if (editAutoFocusMes === editMes) {
         const editor = editMes.querySelector('#curEditTextarea');
@@ -7627,7 +7623,7 @@ function wireEvents() {
         const editor = event.target;
         if (editor instanceof Element && editor.id === 'curEditTextarea') {
             const mes = editor.closest('.mes');
-            if (mes && !document.body.classList.contains('wb-editing-floor')) watchEditTarget(mes);
+            if (mes && !document.getElementById('chat')?.classList.contains('wb-editing-floor')) watchEditTarget(mes);
         }
     }, true);
     // 真机第一次 tap 落在 textarea 上偶尔不会留下焦点：直接点击输入框时若仍未聚焦就补一次；
