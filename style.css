@@ -1374,12 +1374,8 @@
         width: 100% !important;
         /* 短消息按内容自适应（一两行），长文本最多长到 30vh 后内部滚动；
            性能靠 JS 只盯 .mes_text、只在键盘高度变化时滚动，不再靠把输入框压成两行。 */
-        /* 与 srBook/原生 .edit_textarea 对齐：最高 75dvh，之前 weBlog 压到 30vh 且封顶 300px */
-        min-height: 44px !important;
-        max-height: 75vh !important;
-        max-height: 75dvh !important;
-        field-sizing: content !important;
-        overflow-y: auto !important;
+        /* 高度/滚动完全交回酒馆原生 .edit_textarea：field-sizing:content、max-height:75dvh。
+           weBlog 不再用 min-height/max-height/overflow 覆盖，避免与 srBook 高度不一致。 */
         box-sizing: border-box;
         padding: 12px 14px !important;
         border: 0 !important;
