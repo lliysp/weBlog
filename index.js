@@ -94,6 +94,7 @@ function isMobile() {
 /** 手机地址栏会吃掉 100vh：用 visualViewport 量真实可见高度写进 --wb-vh */
 let lastViewportHeight = 0;
 let viewportRaf = 0;
+let editRevealTimer = 0;
 function updateViewportHeight() {
     if (viewportRaf) return;
     viewportRaf = requestAnimationFrame(() => {
@@ -103,6 +104,7 @@ function updateViewportHeight() {
             lastViewportHeight = height;
             document.body.style.setProperty('--wb-vh', `${height}px`);
         }
+        if (document.body.classList.contains('wb-editing-floor')) scheduleEditReveal();
     });
 }
 
@@ -5501,7 +5503,8 @@ function syncFootCounts(mesNodes = null) {
 }
 
 /** 编辑态只跟着原生编辑框自身走：不管入口是赞/菜单/三击/插件直接点 .mes_edit，
- *  只要 #curEditTextarea 出现就给所在楼层加 wb-editing；不搬按钮排，也不靠 JS 滚视口。 */
+ *  只要 #curEditTextarea 出现就给所在楼层加 wb-editing；不搬按钮排。
+ *  键盘弹出时只把编辑框带回可见区（下面 scheduleEditReveal）。 */
 let editSyncRaf = 0;
 let editWatchMes = null;
 let editWatchObserver = null;
@@ -5522,6 +5525,44 @@ function scheduleEditModeSync() {
     });
 }
 
+function clearEditReveal() {
+    if (editRevealTimer) clearTimeout(editRevealTimer);
+    editRevealTimer = 0;
+}
+
+/** 键盘开合会触发多次 visualViewport resize；等柏宝箱滚动守卫的 0/50/160ms 回滚都跑完再把编辑框滚回视野 */
+function scheduleEditReveal() {
+    clearEditReveal();
+    if (!document.body.classList.contains('wb-editing-floor')) return;
+    editRevealTimer = setTimeout(() => {
+        editRevealTimer = 0;
+        revealEditFloor();
+    }, 280);
+}
+
+function revealEditFloor() {
+    const chat = document.getElementById('chat');
+    const editor = chat?.querySelector('.mes.wb-editing #curEditTextarea');
+    if (!chat || !editor || document.activeElement !== editor) return;
+    const chatRect = chat.getBoundingClientRect();
+    const barBottom = document.getElementById('wb-chatbar')?.getBoundingClientRect().bottom || 0;
+    const availTop = Math.max(chatRect.top, barBottom) + 12;
+    const availBottom = chatRect.bottom - 12;
+    if (availBottom <= availTop) return;
+    const r = editor.getBoundingClientRect();
+    if (r.top >= availTop && r.bottom <= availBottom) return;
+    let delta = 0;
+    if (r.height <= availBottom - availTop) {
+        if (r.bottom > availBottom) delta = r.bottom - availBottom;
+        else if (r.top < availTop) delta = r.top - availTop;
+    } else {
+        delta = r.top - availTop;
+    }
+    if (Math.abs(delta) < 1) return;
+    // 柏宝箱把 #chat.scrollTop 的 setter 在编辑期间拦掉了；scrollBy 改原生滚动位置，不走那个 setter。
+    chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
+}
+
 /** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类 */
 function watchEditTarget(mes) {
     if (!(mes instanceof Element)) return;
@@ -5540,6 +5581,10 @@ function watchEditTarget(mes) {
 function syncEditMode() {
     const editor = document.querySelector('#chat #curEditTextarea');
     const editMes = editor?.closest('.mes') || null;
+    const wasEditing = document.body.classList.contains('wb-editing-floor');
+    document.body.classList.toggle('wb-editing-floor', Boolean(editMes));
+    if (editMes && !wasEditing && document.body.classList.contains('wb-composer-open')) closeComposer();
+    if (!editMes) clearEditReveal();
     for (const mes of document.querySelectorAll('#chat .mes.wb-editing')) {
         if (mes !== editMes) mes.classList.remove('wb-editing');
     }
@@ -6712,6 +6757,7 @@ function wireEvents() {
         if (editor instanceof Element && editor.id === 'curEditTextarea') {
             const mes = editor.closest('.mes');
             if (mes) watchEditTarget(mes);
+            scheduleEditReveal();
         }
     }, true);
     // 真机第一次 tap 落在 textarea 上偶尔不会留下焦点：直接点击输入框时若仍未聚焦就补一次；
