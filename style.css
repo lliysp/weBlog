@@ -1244,6 +1244,13 @@
         background: #f5f6f7 !important;
     }
 
+    /* 编辑楼层时关闭滚动锚定：原生的编辑框高度（1~30vh）、weBlog 的按钮排/底部栏显隐
+       会让 Chromium 在楼层变高时自动改 #chat.scrollTop，编辑前面的楼层会被直接顶到底部。
+       编辑期间由 JS 先记原位置、再只在编辑框被键盘挡住时做最小滚动。 */
+    body.wb-chat.wb-editing-floor #chat {
+        overflow-anchor: none !important;
+    }
+
     body.wb-chat #chat .mes {
         background: #fff !important;
         width: 100% !important;

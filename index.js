@@ -95,6 +95,7 @@ function isMobile() {
 let lastViewportHeight = 0;
 let viewportRaf = 0;
 let editRevealTimer = 0;
+let editRevealQuickTimer = 0;
 function updateViewportHeight() {
     if (viewportRaf) return;
     viewportRaf = requestAnimationFrame(() => {
@@ -6298,6 +6299,8 @@ let editWatchMes = null;
 let editWatchNode = null;
 let editWatchObserver = null;
 let editOpenDeadline = 0;
+let editScrollAnchor = null;
+let editAutoFocusMes = null;
 
 function disconnectEditWatch() {
     editWatchObserver?.disconnect();
@@ -6331,16 +6334,44 @@ function scheduleEditModeSync() {
 function clearEditReveal() {
     if (editRevealTimer) clearTimeout(editRevealTimer);
     editRevealTimer = 0;
+    if (editRevealQuickTimer) clearTimeout(editRevealQuickTimer);
+    editRevealQuickTimer = 0;
 }
 
-/** 键盘开合会触发多次 visualViewport resize；等柏宝箱滚动守卫的 0/50/160ms 回滚都跑完再把编辑框滚回视野 */
+/** 键盘开合会触发多次 visualViewport resize。分两段：
+ *  先 70ms 做一次快速最小校正，避免用户干等；最后一次高度变化后 200ms
+ *  （柏宝箱的 0/50/160ms 回滚都跑完）再补最终位置。连续 resize 不会把快速校正也一直往后推。 */
 function scheduleEditReveal() {
-    clearEditReveal();
     if (!document.body.classList.contains('wb-editing-floor')) return;
+    if (!editRevealQuickTimer) {
+        editRevealQuickTimer = setTimeout(() => {
+            editRevealQuickTimer = 0;
+            revealEditFloor();
+        }, 70);
+    }
+    if (editRevealTimer) clearTimeout(editRevealTimer);
     editRevealTimer = setTimeout(() => {
         editRevealTimer = 0;
         revealEditFloor();
-    }, 280);
+    }, 200);
+}
+
+/** 只用于「用户明确点了编辑」后的首次聚焦：柏宝箱会 patch HTMLElement.prototype.focus
+ *  拦掉自动聚焦（但保留原始 focus）。三击时指针落在 .mes_text 上，不算点 textarea；
+ *  不绕过这一下，编辑框会一直失焦，等用户第二次点才有光标。这里只调用它保留的原始实现，
+ *  不改柏宝箱，也不在普通自动 focus 场景绕过。 */
+function focusEditEditorNow(editor) {
+    if (!(editor instanceof HTMLTextAreaElement)) return false;
+    const patched = HTMLElement.prototype.focus;
+    const nativeFocus = typeof patched?.__baiBaiToolkitOriginalFocus === 'function'
+        ? patched.__baiBaiToolkitOriginalFocus
+        : patched;
+    try {
+        nativeFocus.call(editor, { preventScroll: true });
+    } catch {
+        try { nativeFocus.call(editor); } catch { return false; }
+    }
+    return document.activeElement === editor;
 }
 
 function revealEditFloor() {
@@ -6373,12 +6404,23 @@ function revealEditFloor() {
     chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
 }
 
-/** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类 */
+/** 在原生 .mes_edit 点击前先盯住这个楼层；ST 的点击处理完成后编辑框出现，MutationObserver 再同步类。
+ *  同时提前记录点击前的 scrollTop 并开启 wb-editing-floor（CSS 关闭 #chat 滚动锚定），
+ *  这样楼层变高时浏览器不会先把聊天滚走，等柏宝箱的滚动守卫来抓时也已经拿到正确位置。 */
 function watchEditTarget(mes) {
     if (!(mes instanceof Element)) return;
+    const chat = document.getElementById('chat');
+    editScrollAnchor = chat ? { mes, top: chat.scrollTop, restored: false } : null;
+    editAutoFocusMes = mes;
+    document.body.classList.add('wb-editing-floor');
     observeEditSubtree(mes);
     editOpenDeadline = Date.now() + 1500;
     scheduleEditModeSync();
+    // 三击/点击都发生在同一个用户手势里：事件收尾的微任务就能看到 ST 插入的编辑框，
+    // 立刻补上类并聚焦，不必多等一帧 rAF。
+    queueMicrotask(() => {
+        if (editWatchMes === mes || document.querySelector('#chat #curEditTextarea')?.closest('.mes') === mes) syncEditMode();
+    });
     // 若这次点击最终没有打开编辑框（比如正在删除模式/没有权限），到点后把空 watcher 收掉
     setTimeout(scheduleEditModeSync, 1600);
 }
@@ -6394,6 +6436,8 @@ function syncEditMode() {
     if (!editMes) {
         // 点完 .mes_edit 后 ST 可能还要等上一楼提交完才插编辑框；先保留 watcher，别提前清掉
         if (editOpenDeadline && Date.now() < editOpenDeadline && editWatchMes?.isConnected) return;
+        editScrollAnchor = null;
+        editAutoFocusMes = null;
         disconnectEditWatch();
         return;
     }
@@ -6402,6 +6446,21 @@ function syncEditMode() {
     editOpenDeadline = 0;
     observeEditSubtree(editMes);
     if (!editMes.classList.contains('wb-editing')) editMes.classList.add('wb-editing');
+    // 点击前记下的滚动位置：浏览器锚定若仍抢跑，这里在首次同步时恢复一次（只恢复一次，之后用户可自由滚）
+    if (editScrollAnchor && editScrollAnchor.mes === editMes && !editScrollAnchor.restored) {
+        editScrollAnchor.restored = true;
+        const chat = document.getElementById('chat');
+        const delta = chat ? editScrollAnchor.top - chat.scrollTop : 0;
+        if (chat && Math.abs(delta) > 1) chat.scrollBy({ top: delta, left: 0, behavior: 'auto' });
+    }
+    // 用户明确触发的编辑：立即把光标放进编辑框（保持 ST/柏宝箱刚设好的点击位置，不重置到文末）
+    if (editAutoFocusMes === editMes) {
+        editAutoFocusMes = null;
+        const editor = editMes.querySelector('#curEditTextarea');
+        if (editor && document.activeElement !== editor && focusEditEditorNow(editor)) {
+            scheduleEditReveal();
+        }
+    }
 }
 
 /** 进入原生编辑：只负责点那颗铅笔；按钮排继续留在原生 .ch_name 里由 CSS 放到编辑框上方 */
