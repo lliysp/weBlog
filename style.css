@@ -845,7 +845,7 @@
     body.wb #wb-app .wb-search-box {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
         height: 34px;
         padding: 0 12px;
         border-radius: 17px;
@@ -3031,15 +3031,29 @@
     }
 
     body.wb #left-nav-panel .completion_prompt_manager_prompt_name {
-        flex: 1 1 auto;
+        /* 名称按实际文字宽度收住并允许长名省略，不再把后面的 token 推到最右边 */
+        flex: 0 1 auto;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        order: 1;
+    }
+
+    /* 名称 → token 紧挨；编辑/开关这组仍靠卡片最右，形成「名称 token … 操作」 */
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt > .prompt_manager_prompt_tokens {
+        order: 2;
+        margin-left: 0;
+    }
+
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt > span:has(> .prompt_manager_prompt_controls) {
+        order: 3;
+        flex: 0 0 auto;
+        margin-left: auto;
     }
 
     body.wb #left-nav-panel .prompt_manager_prompt_tokens {
-        flex: 0 0 auto;
+        flex: 0 0 auto !important;
         font-size: .9em;
         color: #b0b0b0;
     }
