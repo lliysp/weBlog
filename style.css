@@ -6679,3 +6679,34 @@ body.wb .wb-cp-btn.is-primary {
     border-color: transparent;
     color: #fff;
 }
+
+/* 预设条目拖动时的插入位置：柏宝箱默认是带硬描边和光晕的 2px 粗线。
+   这里只覆盖皮肤样式：压成一条从两端淡出的细橙线，两端各留一颗小圆点。 */
+body.wb .bai-bai-toolkit-preset-drag-indicator {
+    height: 2px !important;
+    border-radius: 999px !important;
+    background: linear-gradient(90deg, rgba(255, 130, 0, 0) 0%, rgba(255, 130, 0, .28) 9%, #ff8200 50%, rgba(255, 130, 0, .28) 91%, rgba(255, 130, 0, 0) 100%) !important;
+    box-shadow: 0 0 5px rgba(255, 130, 0, .22), 0 1px 1px rgba(0, 0, 0, .06) !important;
+    opacity: .95;
+}
+
+body.wb .bai-bai-toolkit-preset-drag-indicator::before,
+body.wb .bai-bai-toolkit-preset-drag-indicator::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ff8200;
+    box-shadow: 0 0 0 2px rgba(255, 130, 0, .12);
+    transform: translateY(-50%);
+}
+
+body.wb .bai-bai-toolkit-preset-drag-indicator::before {
+    left: -2px;
+}
+
+body.wb .bai-bai-toolkit-preset-drag-indicator::after {
+    right: -2px;
+}
