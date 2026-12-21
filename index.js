@@ -6941,6 +6941,23 @@ function closeMessageMenus() {
     document.querySelectorAll('#chat .wb-msg-menu').forEach(node => node.remove());
 }
 
+/** 仅转发给 ST-Archive 的「改字」：它的入口是每楼的隐藏 .mesIDDisplay。 */
+function archiveFloorReplaceEnabled() {
+    const settings = ctx().extensionSettings?.['ST-Archive'];
+    // ST-Archive 缺字段时默认开启；显式关掉才隐藏菜单项。
+    return Boolean(settings) && settings.floorReplaceEnabled !== false;
+}
+
+function openArchiveFloorReplace(mes) {
+    const nativeFloor = mes?.querySelector('.mesIDDisplay');
+    if (!nativeFloor) {
+        toast('找不到 ST-Archive 的楼层入口，请刷新重试');
+        return false;
+    }
+    nativeFloor.click();
+    return true;
+}
+
 /** 转发：把原生那些消息按钮做成一列带图标+文字的浮层，样式照 srBook */
 function openMessageMenu(mes, trigger = null) {
     const existed = mes.querySelector('.wb-msg-menu');
@@ -6981,6 +6998,23 @@ function openMessageMenu(mes, trigger = null) {
             if (label === '隐藏消息' || label === '显示消息') syncHiddenMarker(mes);
         });
         menu.appendChild(row);
+    }
+
+    // ST-Archive 的「改字」只挂在隐藏楼层号上，没有原生按钮可扫。单独给它一个明确入口；
+    // 首楼仍按档案馆的限制不显示，避免点了没反应。
+    const messageId = Number(mes.getAttribute('mesid'));
+    if (Number.isFinite(messageId) && messageId > 0 && archiveFloorReplaceEnabled() && mes.querySelector('.mesIDDisplay')) {
+        const row = document.createElement('button');
+        row.className = 'wb-mm-item';
+        row.dataset.wbArchiveFloor = '1';
+        row.innerHTML = '<i class="fa-solid fa-pen-to-square"></i><span>替换本层文字</span>';
+        row.addEventListener('click', event => {
+            event.stopPropagation();
+            closeMessageMenus();
+            openArchiveFloorReplace(mes);
+        });
+        menu.appendChild(row);
+        count += 1;
     }
 
     // 扩展注入到原生 .mes_buttons 的其它消息动作（比如 ST-Archive 的楼层书签）统一收进菜单
@@ -7200,8 +7234,7 @@ function bindChatActions() {
         if (floorBtn) {
             event.preventDefault();
             event.stopPropagation();
-            const nativeFloor = floorBtn.closest('.mes')?.querySelector('.mesIDDisplay');
-            if (nativeFloor) nativeFloor.click();
+            openArchiveFloorReplace(floorBtn.closest('.mes'));
             return;
         }
         // 头像 = 这条卡片的装饰（九宫格 / 卡片背景 / 转发数）
