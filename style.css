@@ -2965,11 +2965,12 @@
     /* 两边留白收紧：原生在 section 外面还多让了 6px，列表自己又有 11px 内边距 */
 
     body.wb #left-nav-panel #completion_prompt_manager_list {
-        padding: 8px 8px !important;
+        padding: 8px !important;
         margin: 4px 0 !important;
-        /* 这个 ul 带 .text_pole，会被下面输入框那条 #e9e9e9 背景规则压暗；
-           条目区单独提回近白 */
-        background: #f7f7f7 !important;
+        /* 条目区不再用灰底和横线分隔，改成与正则局部脚本一致的
+           白底、浅灰细边、圆角小卡片；间隙由列表的 gap 提供 */
+        gap: 8px !important;
+        background: #fff !important;
         color: #1f1f1f !important;
     }
 
@@ -2982,12 +2983,27 @@
     }
 
     body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt {
+        position: relative;
         display: flex;
         align-items: center;
-        gap: 4px;
-        font-size: .86em;
+        gap: 6px;
+        width: 100% !important;
+        min-height: 42px;
+        margin: 0 !important;
+        font-size: .88em;
+        background: #fff !important;
+        border: 1px solid var(--SmartThemeBorderColor, #e5e5e5) !important;
+        border-radius: 10px !important;
+        box-shadow: none !important;
+        box-sizing: border-box;
         /* 左边留 20px 给绝对定位的拖动把手，否则「☰」会压在文字上 */
-        padding: 6px 2px 6px 20px !important;
+        padding: 9px 10px 9px 26px !important;
+    }
+
+    /* 未启用：边框也轻一点，但保持完整卡片轮廓，不让它像一条被划掉的裸字 */
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt.completion_prompt_manager_prompt_disabled {
+        background: #fcfcfc !important;
+        border-color: #ededed !important;
     }
 
     /* 手机端排序只能抓这个手柄（PromptManager 里 handle: isMobile() ? '.drag-handle' : null），
@@ -2996,12 +3012,12 @@
     body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt > .drag-handle {
         display: flex !important;
         position: absolute;
-        left: 0;
+        left: 5px;
         top: 0;
         height: 100%;
         align-items: center;
         justify-content: center;
-        width: 18px;
+        width: 16px;
         padding: 0;
         color: #c2c2c2;
         font-size: 13px;
