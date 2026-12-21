@@ -1581,6 +1581,32 @@
         text-overflow: ellipsis;
     }
 
+    /* 可点的楼层号：外观保持低调小标签，点击由 weBlog 转发给 ST-Archive 的「改字」。 */
+    body.wb #chat .wb-card-meta .wb-floor-id {
+        appearance: none;
+        -webkit-appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 18px;
+        margin: 0 0 0 2px;
+        padding: 0 5px;
+        border: 0;
+        border-radius: 6px;
+        background: #f5f5f5;
+        color: #999;
+        font: inherit;
+        line-height: 1;
+        vertical-align: baseline;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body.wb #chat .wb-card-meta .wb-floor-id:active {
+        background: rgba(234, 120, 0, .1);
+        color: #d97706;
+    }
+
     body.wb #chat .wb-card-main {
         flex: 1 1 auto;
         min-width: 0;

@@ -6353,6 +6353,16 @@ function decorateMessages() {
         const msgVerify = isUser ? (msgDeco.verify || 'blue') : msgDeco.verify;
         const msgFrame = msgDeco.frame || '';
 
+        // ST-Archive 的「改字」把入口挂在原生 .mesIDDisplay 上。原生节点被我们的皮肤隐藏了，
+        // 但仍在 DOM 里；没有时补一个隐藏节点，供下面的自绘楼层号程序化点击转发。
+        if (!mes.querySelector('.mesIDDisplay')) {
+            const nativeFloor = document.createElement('span');
+            nativeFloor.className = 'mesIDDisplay';
+            nativeFloor.textContent = `#${mesid}`;
+            nativeFloor.style.display = 'none';
+            block.appendChild(nativeFloor);
+        }
+
         const head = document.createElement('div');
         head.className = 'wb-msg-head';
         head.innerHTML = `
@@ -6363,7 +6373,7 @@ function decorateMessages() {
                     ${vipBadge(msgDeco.level, msgDeco.vipStyle)}
                     <span class="wb-caret" data-card-decor="${mesid}" title="装饰卡片">${ICON.chevron}</span>
                 </div>
-                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}${isHiddenRegular ? '<span class="wb-hidden-tag">已隐藏</span>' : ''}<span class="wb-card-meta">${time} #${mesid}</span>${isUser ? '' : `<div class="wb-reasoning-tools">
+                <div class="wb-meta-row">${isUser ? '' : '<span class="wb-hot" data-reasoning-toggle>热门</span>'}${isHiddenRegular ? '<span class="wb-hidden-tag">已隐藏</span>' : ''}<span class="wb-card-meta">${time} ${Number(mesid) > 0 ? `<button type="button" class="wb-floor-id" data-wb-floor="${mesid}" title="点击替换本楼文字">#${mesid}</button>` : `#${mesid}`}</span>${isUser ? '' : `<div class="wb-reasoning-tools">
                     <button data-wb-r="close" title="收起">${ICON.up}</button>
                     <button data-wb-r="copy" title="复制">${ICON.copy}</button>
                     <button data-wb-r="edit" title="编辑">${ICON.pen}</button>
@@ -7182,6 +7192,16 @@ function bindChatActions() {
         const ver = event.target.closest('[data-wbver]');
         if (ver) {
             stepVersion(ver.closest('.mes'), ver.dataset.wbver);
+            return;
+        }
+        // 楼层号：转发给 ST-Archive 的隐藏 .mesIDDisplay（它只监听该类的 body 委托）。
+        // 第 0 楼不画成按钮：档案馆明确排除首楼，避免给出点了没反应的入口。
+        const floorBtn = event.target.closest('[data-wb-floor]');
+        if (floorBtn) {
+            event.preventDefault();
+            event.stopPropagation();
+            const nativeFloor = floorBtn.closest('.mes')?.querySelector('.mesIDDisplay');
+            if (nativeFloor) nativeFloor.click();
             return;
         }
         // 头像 = 这条卡片的装饰（九宫格 / 卡片背景 / 转发数）
