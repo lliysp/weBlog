@@ -1,7 +1,7 @@
 import { is_send_press as isSendPress, renameGroupOrCharacterChat, saveChatConditional, saveSettings, select_selected_character, setUserName, updateMessageBlock } from '../../../../script.js';
 import { addTagsToEntity, removeTagFromEntity } from '../../../tags.js';
 import { getUserAvatars, setUserAvatar } from '../../../personas.js';
-import { world_info, charSetAuxWorlds } from '../../../world-info.js';
+import { world_info } from '../../../world-info.js';
 import { openGroupById, renameGroupChat } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
 import { saveBase64AsFile } from '../../../utils.js';
@@ -2314,13 +2314,8 @@ async function saveWorldSheet() {
     // 主要世界书没保存成功时不要继续写附加世界书，否则会出现一半新一半旧却提示「已保存」
     const primarySaved = await applyPrimaryWorld(draft.id, primary);
     if (!primarySaved) return;
-    try {
-        charSetAuxWorlds(draft.key, extras);
-        toast('已保存');
-    } catch (error) {
-        console.warn('[WB] 附加世界书保存失败', error);
-        toast('附加世界书保存失败');
-    }
+    const extrasSaved = await applyAuxWorlds(draft.key, extras);
+    if (extrasSaved) toast('已保存');
 }
 
 async function applyPrimaryWorld(id, world) {
@@ -2328,9 +2323,15 @@ async function applyPrimaryWorld(id, world) {
         const response = await fetch('/api/characters/merge-attributes', {
             method: 'POST',
             headers: ctx().getRequestHeaders(),
-            body: JSON.stringify({ avatars: [id], data: { extensions: { world } } }),
+            // 用单角色模式：失败会返回非 2xx。批量模式哪怕卡片校验失败也返回 200 + failed:[id]，
+            // 只看 response.ok 会把失败当成功写入内存，刷新后又回到旧值。
+            body: JSON.stringify({ avatar: id, data: { extensions: { world } } }),
         });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) {
+            let detail = '';
+            try { detail = (await response.json())?.message || ''; } catch { /* 非 JSON 响应 */ }
+            throw new Error(detail || `HTTP ${response.status}`);
+        }
         const char = charOf(id);
         if (char) {
             char.data = char.data || {};
@@ -2343,6 +2344,38 @@ async function applyPrimaryWorld(id, world) {
         toast('设置主要世界书失败');
         return false;
     }
+}
+
+/** 附加世界书也等设置真正落盘；失败时恢复原生 charLore，不能先报「已保存」。
+ *  不走原生 charSetAuxWorlds：它在 menu_type === 'create' 时会写到 create_save.extra_books，
+ *  从现有角色列表进来时如果原生状态残留 create，会静默写错地方。 */
+async function applyAuxWorlds(key, books) {
+    if (!key) {
+        toast('附加世界书保存失败');
+        return false;
+    }
+    const prev = Array.isArray(world_info.charLore)
+        ? JSON.parse(JSON.stringify(world_info.charLore))
+        : null;
+    const charLore = Array.isArray(world_info.charLore) ? world_info.charLore : [];
+    const idx = charLore.findIndex(entry => entry.name === key);
+    const next = [...new Set((Array.isArray(books) ? books : []).filter(Boolean).map(String))];
+    if (next.length === 0) {
+        if (idx !== -1) charLore.splice(idx, 1);
+    } else if (idx === -1) {
+        charLore.push({ name: key, extraBooks: next });
+    } else {
+        charLore[idx] = { ...charLore[idx], extraBooks: next };
+    }
+    world_info.charLore = charLore;
+    const saved = await saveSettingsConfirmed();
+    if (!saved) {
+        if (prev === null) delete world_info.charLore;
+        else world_info.charLore = prev;
+        toast('附加世界书保存失败');
+        return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- 群组
