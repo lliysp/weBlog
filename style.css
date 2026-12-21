@@ -3010,22 +3010,31 @@
        原生表头下还有一条 <hr> 分隔行；卡片自己有边框，这条线既多余又把表头撑远 */
     body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_head {
         display: grid !important;
+        /* 两列：名称在左、Token 贴右；不再用原生三列网格（空列会把 Token 挤到下一行） */
+        grid-template-columns: minmax(0, 1fr) auto !important;
         align-items: center;
+        column-gap: 0 !important;
         width: 100% !important;
         height: 22px !important;
         min-height: 0 !important;
         margin: 0 !important;
-        padding: 0 10px !important;
+        /* 与下方卡片对齐：卡片左 20 + 名称左内边距 26 = 47；token 右边缘 = 355 */
+        padding: 0 11px 0 27px !important;
         color: #9a9a9a !important;
         font-size: 12px !important;
         line-height: 18px !important;
         box-sizing: border-box;
     }
 
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_head > span:empty {
+        display: none !important;
+    }
+
     body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_head .prompt_manager_prompt_tokens {
         color: #9a9a9a !important;
         font-size: 12px !important;
         line-height: 18px !important;
+        text-align: right !important;
     }
 
     body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_separator {
