@@ -2,7 +2,7 @@ import { is_send_press as isSendPress, renameGroupOrCharacterChat, saveChatCondi
 import { addTagsToEntity, removeTagFromEntity } from '../../../tags.js';
 import { getUserAvatars, setUserAvatar } from '../../../personas.js';
 import { world_info } from '../../../world-info.js';
-import { openGroupById, renameGroupChat } from '../../../group-chats.js';
+import { openGroupById } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { openColorPicker } from './color-picker.js';
@@ -2141,22 +2141,64 @@ async function deletePersona(id) {
     const c = ctx();
     const pu = c.powerUserSettings || {};
     const wasCurrent = String(c.user_avatar || '') === String(id);
+    let configCommitted = false;
+    const wb = wbSettings();
+    const people = peopleStore();
+    const chatMeta = c.chatMetadata;
+    const snapshot = {
+        persona: pu.personas?.[id],
+        hadPersona: Boolean(pu.personas && Object.prototype.hasOwnProperty.call(pu.personas, id)),
+        description: pu.persona_descriptions?.[id],
+        hadDescription: Boolean(pu.persona_descriptions && Object.prototype.hasOwnProperty.call(pu.persona_descriptions, id)),
+        hadDefault: Object.prototype.hasOwnProperty.call(pu, 'default_persona'),
+        defaultPersona: pu.default_persona,
+        hadChatPersona: Boolean(chatMeta && Object.prototype.hasOwnProperty.call(chatMeta, 'persona')),
+        chatPersona: chatMeta?.persona,
+        hadWbChar: Boolean(wb.chars && Object.prototype.hasOwnProperty.call(wb.chars, id)),
+        wbChar: wb.chars?.[id],
+        hadAssign: Object.prototype.hasOwnProperty.call(people.assign, id),
+        assign: people.assign[id],
+        hadFollowing: Object.prototype.hasOwnProperty.call(people.following, id),
+        following: people.following[id],
+        hadLastUsed: Object.prototype.hasOwnProperty.call(people.lastUsed, id),
+        lastUsed: people.lastUsed[id],
+    };
+    const restoreConfig = () => {
+        if (!pu.personas) pu.personas = {};
+        if (snapshot.hadPersona) pu.personas[id] = snapshot.persona;
+        else delete pu.personas[id];
+        if (snapshot.hadDescription) {
+            if (!pu.persona_descriptions) pu.persona_descriptions = {};
+            pu.persona_descriptions[id] = snapshot.description;
+        } else if (pu.persona_descriptions) delete pu.persona_descriptions[id];
+        if (snapshot.hadDefault) pu.default_persona = snapshot.defaultPersona;
+        else delete pu.default_persona;
+        if (chatMeta) {
+            if (snapshot.hadChatPersona) chatMeta.persona = snapshot.chatPersona;
+            else delete chatMeta.persona;
+        }
+        if (!wb.chars) wb.chars = {};
+        if (snapshot.hadWbChar) wb.chars[id] = snapshot.wbChar;
+        else delete wb.chars[id];
+        for (const [field, hadKey, value] of [
+            ['assign', 'hadAssign', 'assign'],
+            ['following', 'hadFollowing', 'following'],
+            ['lastUsed', 'hadLastUsed', 'lastUsed'],
+        ]) {
+            if (snapshot[hadKey]) people[field][id] = snapshot[value];
+            else delete people[field][id];
+        }
+    };
     try {
-        const response = await fetch('/api/avatars/delete', {
-            method: 'POST',
-            headers: c.getRequestHeaders(),
-            body: JSON.stringify({ avatar: id }),
-        });
-        if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
+        // 先移除配置并确认落盘，成功了才动不可恢复的头像文件。
+        // 反序在设置保存失败时会留下“服务器还记着用户、头像却已删”的幽灵用户。
         delete pu.personas[id];
         if (pu.persona_descriptions) delete pu.persona_descriptions[id];
         if (pu.default_persona === id) pu.default_persona = null;
         if (c.chatMetadata?.persona === id) delete c.chatMetadata.persona;
         // 清掉扩展里只属于这个用户的装饰/分组/关注/排序记录
-        const wb = wbSettings();
         const oldImages = collectUploadedImageUrls(wb.chars?.[id]);
         if (wb.chars) delete wb.chars[id];
-        const people = peopleStore();
         delete people.assign[id];
         delete people.following[id];
         delete people.lastUsed[id];
@@ -2178,16 +2220,73 @@ async function deletePersona(id) {
             }
         }
         const saved = await saveSettingsConfirmed();
+        if (!saved) {
+            restoreConfig();
+            if (wasCurrent) {
+                try {
+                    await setUserAvatar(id, { toastPersonaNameChange: false, navigateToCurrent: false });
+                } catch (error) {
+                    console.warn('[WB] 恢复当前用户失败', error);
+                    setUserName(name, { toastPersonaNameChange: false });
+                }
+            }
+            setView('people');
+            try { ctx().saveSettingsDebounced(); } catch { /* 内存已恢复，交给下一次原生保存 */ }
+            toast('删除失败，已恢复用户');
+            return false;
+        }
+        configCommitted = true;
+        let avatarDeleted = false;
+        try {
+            const response = await fetch('/api/avatars/delete', {
+                method: 'POST',
+                headers: c.getRequestHeaders(),
+                body: JSON.stringify({ avatar: id }),
+            });
+            if (response.ok || response.status === 404) avatarDeleted = true;
+        } catch (error) {
+            console.warn('[WB] 删除用户头像请求失败', error);
+        }
+        if (!avatarDeleted) {
+            // 网络中断时请求可能已在服务器成功：回读头像列表再决定是否回滚配置。
+            try {
+                const list = await getUserAvatars(false);
+                if (Array.isArray(list)) avatarDeleted = !list.includes(id);
+            } catch { /* 查不到状态就按未删除回滚，保住可继续使用的用户 */ }
+        }
+        if (!avatarDeleted) {
+            restoreConfig();
+            if (wasCurrent) {
+                try {
+                    await setUserAvatar(id, { toastPersonaNameChange: false, navigateToCurrent: false });
+                } catch (error) {
+                    console.warn('[WB] 恢复当前用户失败', error);
+                    setUserName(name, { toastPersonaNameChange: false });
+                }
+            }
+            setView('people');
+            const restored = await saveSettingsConfirmed();
+            toast(restored ? '删除失败，已恢复用户' : '删除失败，且恢复设置未保存');
+            return false;
+        }
+        queueDeletedImages(oldImages);
         try {
             const deletedEvent = c.eventTypes?.PERSONA_DELETED || c.event_types?.PERSONA_DELETED;
             if (deletedEvent) await c.eventSource.emit(deletedEvent, { avatarId: id, name });
         } catch { /* 忽略其它监听者异常 */ }
         try { await getUserAvatars(true); } catch { /* 原生面板没开可忽略 */ }
-        if (saved) queueDeletedImages(oldImages);
-        toast(saved ? '已删除' : '已删除头像，但设置保存失败，请刷新页面');
+        toast('已删除');
+        return true;
     } catch (error) {
         console.warn('[WB] 删除用户失败', error);
-        toast('删除失败，请用原生面板');
+        if (!configCommitted) {
+            restoreConfig();
+            setView('people');
+            toast('删除失败，请用原生面板');
+        } else {
+            toast('用户配置已移除，但后续清理未完成');
+        }
+        return false;
     }
 }
 
@@ -4120,6 +4219,26 @@ function migrateChatKey(oldKey, newKey) {
  * 原生改名后会 reloadCurrentChat()：整个 #chat 清空再重画，肉眼就是「下面的内容闪一下」。
  * 这里只改文件、角色/群组的 chat 指针，并补一个 CHAT_RENAMED 事件，聊天 DOM 完全不动。
  */
+async function rollbackRenamedChatFile(c, body, finalName) {
+    try {
+        const response = await fetch('/api/chats/rename', {
+            method: 'POST',
+            headers: c.getRequestHeaders(),
+            body: JSON.stringify({
+                is_group: body.is_group,
+                avatar_url: body.avatar_url,
+                original_file: `${finalName}.jsonl`,
+                renamed_file: body.original_file,
+            }),
+        });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return !data?.error;
+    } catch {
+        return false;
+    }
+}
+
 async function renameCurrentChatFile(item, oldId, next) {
     const c = ctx();
     const body = {
@@ -4140,26 +4259,63 @@ async function renameCurrentChatFile(item, oldId, next) {
     if (data.error) throw new Error('rename error');
     const finalName = String(data.sanitizedFileName || next).replace(/\.jsonl$/i, '');
 
-    if (item.isGroup) {
-        await renameGroupChat(item.group, oldId, finalName);
-    } else {
-        const character = (c.characters || []).find(x => x.avatar === item.avatar);
-        if (character && character.chat === oldId) {
-            character.chat = finalName;
-            const pole = document.getElementById('selected_chat_pole');
-            if (pole) pole.value = finalName;
-            // 只更新角色的 chat 指针（和脚本里的 updateRemoteChatName 同一接口），不走整套角色表单保存
-            try {
-                const merge = await fetch('/api/characters/merge-attributes', {
+    // 文件已经改名。之后的指针没写成功时必须把文件改回原名，并明确报失败，
+    // 否则页面看着成功，重进却还是旧指针。指针本身等写盘成功后再改内存。
+    let character = null;
+    let pointerSaved = true;
+    let pointerError = '';
+    try {
+        if (item.isGroup) {
+            const group = (c.groups || []).find(x => String(x.id) === String(item.group));
+            if (!group || !Array.isArray(group.chats) || !group.chats.includes(oldId)) {
+                pointerSaved = false;
+                pointerError = '群组不存在或已不包含该对话';
+            } else {
+                const nextGroup = { ...group };
+                if (nextGroup.chat_id === oldId) nextGroup.chat_id = finalName;
+                nextGroup.chats = group.chats.filter(id => id !== oldId).concat(finalName);
+                const response = await fetch('/api/groups/edit', {
+                    method: 'POST',
+                    headers: c.getRequestHeaders(),
+                    body: JSON.stringify(nextGroup),
+                });
+                if (!response.ok) {
+                    pointerSaved = false;
+                    pointerError = `HTTP ${response.status}`;
+                } else {
+                    group.chat_id = nextGroup.chat_id;
+                    group.chats = nextGroup.chats;
+                }
+            }
+        } else {
+            character = (c.characters || []).find(x => x.avatar === item.avatar) || null;
+            if (character && character.chat === oldId) {
+                const response = await fetch('/api/characters/merge-attributes', {
                     method: 'POST',
                     headers: c.getRequestHeaders(),
                     body: JSON.stringify({ avatar: character.avatar, chat: finalName }),
                 });
-                if (!merge.ok) console.warn('[WB] 保存角色 chat 指针失败', merge.statusText);
-            } catch (error) {
-                console.warn('[WB] 保存角色 chat 指针失败', error);
+                if (!response.ok) {
+                    pointerSaved = false;
+                    pointerError = `HTTP ${response.status}`;
+                } else {
+                    character.chat = finalName;
+                    const pole = document.getElementById('selected_chat_pole');
+                    if (pole) pole.value = finalName;
+                }
             }
         }
+    } catch (error) {
+        pointerSaved = false;
+        pointerError = error?.message || String(error);
+    }
+    if (!pointerSaved) {
+        const rolledBack = await rollbackRenamedChatFile(c, body, finalName);
+        const error = new Error(rolledBack
+            ? `对话指针保存失败，已撤销文件改名：${pointerError}`
+            : `对话指针保存失败，且文件改名未能撤销：${pointerError}`);
+        error.wbRenamePartial = !rolledBack;
+        throw error;
     }
 
     try {
@@ -4225,7 +4381,7 @@ function renameChatTarget(item) {
             toast('已重命名');
         } catch (error) {
             console.warn('[WB] 重命名对话失败', error);
-            toast('重命名失败');
+            toast(error?.wbRenamePartial ? '重命名部分失败，请用原生面板检查' : '重命名失败');
         }
     }, { value: oldId, maxlength: 80, select: true });
 }
@@ -4249,9 +4405,42 @@ function renameCurrentChat() {
 
 async function deleteChat(item) {
     const c = ctx();
+    let metadataStaged = false;
+    let hadFav = false;
+    let previousFav;
+    let hadCard = false;
+    let previousCard;
+    let chatImages = [];
+    let cardImages = [];
+    const wb = wbSettings();
+    const restoreMetadata = () => {
+        if (hadFav) wb.favorites[item.key] = previousFav;
+        else delete wb.favorites[item.key];
+        if (hadCard) wb.cards[item.key] = previousCard;
+        else delete wb.cards[item.key];
+    };
     try {
         // 删文件前先读出它里面所有装饰图引用
-        const chatImages = await collectChatImagesBeforeDelete(item);
+        chatImages = await collectChatImagesBeforeDelete(item);
+        // 先清收藏/卡片装饰并确认落盘，再删不可恢复的聊天文件。
+        // 顺序反过来时，设置保存失败会让服务器长期留着指向已删对话的收藏/装饰。
+        hadFav = Object.prototype.hasOwnProperty.call(wb.favorites, item.key);
+        previousFav = wb.favorites[item.key];
+        hadCard = Object.prototype.hasOwnProperty.call(wb.cards, item.key);
+        previousCard = wb.cards[item.key];
+        cardImages = collectUploadedImageUrls(previousCard);
+        if (hadFav || hadCard) {
+            delete wb.favorites[item.key];
+            delete wb.cards[item.key];
+            metadataStaged = true;
+            const saved = await saveSettingsConfirmed();
+            if (!saved) {
+                restoreMetadata();
+                metadataStaged = false;
+                toast('删除失败：收藏和装饰设置未保存');
+                return false;
+            }
+        }
         const url = item.isGroup ? '/api/chats/group/delete' : '/api/chats/delete';
         const body = item.isGroup
             ? { id: item.chatId }
@@ -4266,21 +4455,20 @@ async function deleteChat(item) {
             body: JSON.stringify(body),
         });
         if (!response.ok) throw new Error(`${response.status}`);
-        // 对话文件已删：收藏和卡片装饰按 chat key 存的也一起清掉，避免成为永远对不上的孤儿数据
-        const wb = wbSettings();
-        const cardImages = collectUploadedImageUrls(wb.cards?.[item.key]);
-        delete wb.favorites[item.key];
-        delete wb.cards[item.key];
-        const saved = await saveSettingsConfirmed();
-        if (saved) {
-            queueDeletedImages(chatImages, { scanChats: true });
-            queueDeletedImages(cardImages);
-        }
+        queueDeletedImages(chatImages, { scanChats: true });
+        queueDeletedImages(cardImages);
         await refresh(true);
         toast('已删除');
+        return true;
     } catch (error) {
+        if (metadataStaged) {
+            restoreMetadata();
+            const restored = await saveSettingsConfirmed();
+            if (!restored) console.warn('[WB] 删除对话失败后恢复收藏/装饰设置失败');
+        }
         console.warn('[WB] 删除对话失败', error);
         toast('删除失败');
+        return false;
     }
 }
 
