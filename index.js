@@ -2375,6 +2375,13 @@ async function applyAuxWorlds(key, books) {
         toast('附加世界书保存失败');
         return false;
     }
+    // 关联世界书属于世界书设置。补发原生的 WORLDINFO_SETTINGS_UPDATED，
+    // 让预设 token 刷新走它的快速路径（80ms 调度），而不是只靠 SETTINGS_UPDATED 的 250ms 调度。
+    try {
+        const c = ctx();
+        const type = c.eventTypes?.WORLDINFO_SETTINGS_UPDATED;
+        if (type && typeof c.eventSource?.emit === 'function') void c.eventSource.emit(type);
+    } catch { /* 通知失败不影响已经落盘的设置 */ }
     return true;
 }
 
