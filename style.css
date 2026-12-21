@@ -845,7 +845,7 @@
     body.wb #wb-app .wb-search-box {
         display: flex;
         align-items: center;
-        gap: 4px;
+        gap: 6px;
         height: 34px;
         padding: 0 12px;
         border-radius: 17px;
@@ -3006,6 +3006,32 @@
         border-color: #ededed !important;
     }
 
+    /* 表头「名称 / Token」：压成一行小灰字紧贴第一张卡片。
+       原生表头下还有一条 <hr> 分隔行；卡片自己有边框，这条线既多余又把表头撑远 */
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_head {
+        display: grid !important;
+        align-items: center;
+        width: 100% !important;
+        height: 22px !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 10px !important;
+        color: #9a9a9a !important;
+        font-size: 12px !important;
+        line-height: 18px !important;
+        box-sizing: border-box;
+    }
+
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_head .prompt_manager_prompt_tokens {
+        color: #9a9a9a !important;
+        font-size: 12px !important;
+        line-height: 18px !important;
+    }
+
+    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_list_separator {
+        display: none !important;
+    }
+
     /* 手机端排序只能抓这个手柄（PromptManager 里 handle: isMobile() ? '.drag-handle' : null），
        所以必须显示出来，只是做成浅灰小字，不抢眼 */
 
@@ -3031,29 +3057,15 @@
     }
 
     body.wb #left-nav-panel .completion_prompt_manager_prompt_name {
-        /* 名称按实际文字宽度收住并允许长名省略，不再把后面的 token 推到最右边 */
-        flex: 0 1 auto;
+        flex: 1 1 auto;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        order: 1;
-    }
-
-    /* 名称 → token 紧挨；编辑/开关这组仍靠卡片最右，形成「名称 token … 操作」 */
-    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt > .prompt_manager_prompt_tokens {
-        order: 2;
-        margin-left: 0;
-    }
-
-    body.wb #left-nav-panel #completion_prompt_manager_list > li.completion_prompt_manager_prompt > span:has(> .prompt_manager_prompt_controls) {
-        order: 3;
-        flex: 0 0 auto;
-        margin-left: auto;
     }
 
     body.wb #left-nav-panel .prompt_manager_prompt_tokens {
-        flex: 0 0 auto !important;
+        flex: 0 0 auto;
         font-size: .9em;
         color: #b0b0b0;
     }
