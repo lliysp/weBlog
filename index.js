@@ -27,6 +27,7 @@ const FEED_MAX_DEFAULT = 20;
 const FEED_MAX_MIN = 5;
 const FEED_MAX_MAX = 100;
 const FEED_CHIP_LIMIT = 6;
+const DEFAULT_SOURCE = '微博轻享版';
 // 酒馆原生系统消息的名字（script.js 的 systemUserName）；隐藏的普通楼层沿用角色/用户自己的名字
 const NATIVE_SYSTEM_NAME = 'SillyTavern System';
 
@@ -553,6 +554,7 @@ function charDeco(avatar, store = wbSettings()) {
     if (deco.verify !== undefined && !VERIFY_TYPES[deco.verify]) delete deco.verify;
     if (typeof deco.cardBg !== 'string') deco.cardBg = '';
     if (typeof deco.frame !== 'string') deco.frame = '';
+    if (typeof deco.source !== 'string') deco.source = '';
     const lv = Number(deco.level);
     deco.level = Number.isInteger(lv) && lv >= 0 && lv <= VIP_MAX ? lv : 0;
     if (!VIP_STYLES[deco.vipStyle]) deco.vipStyle = 'gold';
@@ -577,6 +579,8 @@ function openCharDecor(avatar, label = '') {
                     `<option value="${key}" ${deco.vipStyle === key ? 'selected' : ''}>${VIP_LABEL[key] || key}</option>`).join('')}</select></label>
             </div>
             <div class="wb-decor-hint">等级 0 = 不显示会员标</div>
+            <label class="wb-decor-source">来自<input data-cd-source value="${esc(deco.source || '')}" placeholder="${DEFAULT_SOURCE}" maxlength="20"></label>
+            <div class="wb-decor-hint">这个角色所有聊天卡片的默认来源；留空显示「${DEFAULT_SOURCE}」。卡片自己的「来自」优先</div>
             <div class="wb-decor-sub">卡片背景</div>
             ${deco.cardBg
                 ? `<div class="wb-decor-media">
@@ -694,13 +698,14 @@ function openCharDecor(avatar, label = '') {
             busy = true;
             if (saveBtn) saveBtn.disabled = true;
             const hadVerify = Object.prototype.hasOwnProperty.call(deco, 'verify');
-            const prev = { verify: deco.verify, level: deco.level, vipStyle: deco.vipStyle };
+            const prev = { verify: deco.verify, level: deco.level, vipStyle: deco.vipStyle, source: deco.source };
             const verify = box.querySelector('[data-cd-select="verify"]')?.value || '';
             if (verify) deco.verify = verify;
             else delete deco.verify;
             const lv = Math.round(Number(box.querySelector('[data-cd-level]')?.value) || 0);
             deco.level = lv >= 0 && lv <= VIP_MAX ? lv : 0;
             deco.vipStyle = box.querySelector('[data-cd-select="vipStyle"]')?.value || 'gold';
+            deco.source = box.querySelector('[data-cd-source]')?.value.trim().slice(0, 20) || '';
             // 认证/会员这类装饰以前走 saveSettingsDebounced（1s 防抖），点完保存马上刷新会丢；
             // 这里直接调原生 saveSettings，并等 SETTINGS_UPDATED 确认确实写进服务器后再关面板。
             let saved = false;
@@ -718,6 +723,7 @@ function openCharDecor(avatar, label = '') {
                 else delete deco.verify;
                 deco.level = prev.level;
                 deco.vipStyle = prev.vipStyle;
+                deco.source = prev.source;
                 toast('保存失败，已恢复原装饰');
                 return;
             }
@@ -772,6 +778,8 @@ function feedCard(item) {
     const followed = item.isGroup ? isGroupFollowed(item.group, store) : Boolean(charOf(item.avatar)?.fav);
     const deco = cardDeco(item.key, store);
     const charD = item.avatar ? charDeco(item.avatar, store) : null;
+    const sourceD = item.avatar ? charD : (item.group ? charDeco(item.group, store) : null);
+    const source = String(deco.source || '').trim() || String(sourceD?.source || '').trim() || DEFAULT_SOURCE;
     const stats = deco.stats || {};
     // 卡片背景：这张卡片自己设的优先，没有就跟着角色/用户装饰里的 cardBg 走
     const bg = deco.bg || charD?.cardBg || '';
@@ -782,7 +790,7 @@ function feedCard(item) {
                 <div class="wb-name-row">
                     <span class="wb-name ${charD?.level ? 'wb-vip-name' : ''}">${esc(item.name)}</span>${item.isGroup ? '' : vipBadge(charD?.level, charD?.vipStyle)}
                 </div>
-                <div class="wb-card-meta">${esc(item.dateText)} · 来自 ${esc(deco.source || '微博轻享版')}</div>
+                <div class="wb-card-meta">${esc(item.dateText)} · 来自 ${esc(source)}</div>
             </div>
             ${item.isGroup
                 ? `<span class="wb-follow ${followed ? 'is-on' : ''}" data-fav-group="${esc(item.group)}">${followed ? '已关注' : '＋关注'}</span>`
@@ -4286,6 +4294,11 @@ function openDecor(options) {
     const isUser = Boolean(message?.is_user);
     const locked = scope === 'message' && !isUser;
     const autoCm = message ? (Array.isArray(message.swipes) ? message.swipes.length : 1) : '';
+    const cardOwner = scope === 'card' ? String(key || '').split('::')[0] : '';
+    const cardSourceD = cardOwner.startsWith('c:') || cardOwner.startsWith('g:')
+        ? charDeco(cardOwner.slice(2))
+        : null;
+    const inheritedSource = String(cardSourceD?.source || '').trim() || DEFAULT_SOURCE;
 
     const box = document.createElement('div');
     box.id = 'wb-decor';
@@ -4309,7 +4322,8 @@ function openDecor(options) {
                    </div>`
                 : '<div class="wb-decor-grid"><button class="wb-decor-add" data-decor="bgadd">＋</button></div>'}
             <div class="wb-decor-hint">${deco.bg ? '卡片背景' : '点＋给这张卡片换背景'}</div>
-            ${scope === 'card' ? `<label class="wb-decor-source">来自<input data-text="source" value="${esc(deco.source || '')}" placeholder="微博轻享版" maxlength="20"></label>` : ''}
+            ${scope === 'card' ? `<label class="wb-decor-source">来自<input data-text="source" value="${esc(deco.source || '')}" placeholder="${esc(inheritedSource)}" maxlength="20"></label>
+            <div class="wb-decor-hint">留空跟随角色装饰里的「来自」；现在是「${esc(inheritedSource)}」</div>` : ''}
             <div class="wb-decor-nums">
                 <label>转发<input data-num="re" type="number" inputmode="numeric" value="${deco.stats.re ?? ''}" placeholder="0"></label>
                 <label>评论<input data-num="cm" value="${locked ? autoCm : (deco.stats.cm ?? '')}" ${locked ? 'readonly' : ''} placeholder="0"></label>
