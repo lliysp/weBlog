@@ -239,6 +239,7 @@ function refresh(force = false) {
             } finally {
                 state.loading = false;
                 renderFeed();
+                syncProfileStatsDom();
             }
             if (!refreshAgain) break;
             currentForce = true;
@@ -952,6 +953,18 @@ function profileStats() {
     };
 }
 
+/** 最近对话是异步加载的：如果用户在加载完成前已经点进菜单页，
+   加载结束后只更新四个数字，不整页重画（保住滚动和面板状态）。 */
+function syncProfileStatsDom() {
+    const nodes = [...document.querySelectorAll('#wb-app .wb-me-stats b')];
+    if (nodes.length !== 4) return;
+    const stats = profileStats();
+    [stats.posts, stats.follows, stats.fans, stats.visitors].forEach((value, index) => {
+        const text = String(value);
+        if (nodes[index].textContent !== text) nodes[index].textContent = text;
+    });
+}
+
 /** 收藏角色：走 ST 自己的 fav 字段，写不进去就回滚。
  *  同一个角色同时只允许一个请求在飞，避免快速连点导致响应乱序覆盖服务器最终值。 */
 const favRequestsInFlight = new Set();
@@ -962,25 +975,37 @@ async function toggleCharFav(avatar) {
     if (index < 0) return;
     const char = chars[index];
     const next = !char.fav;
+    const previousFav = char.fav;
+    const extensions = char.data?.extensions;
+    const hadExtensionFav = Boolean(extensions && Object.prototype.hasOwnProperty.call(extensions, 'fav'));
+    const previousExtensionFav = extensions?.fav;
     favRequestsInFlight.add(avatar);
     const refreshView = () => {
         if (state.view === 'feed') renderFeed();
         else setView(state.view === 'chars' ? 'chars' : 'menu');
     };
     char.fav = next;
+    if (char.data) {
+        char.data.extensions = char.data.extensions || {};
+        char.data.extensions.fav = next;
+    }
     refreshView();
     try {
-        // 跟原生同一套路：merge-attributes 存 fav（writeExtensionField 存的是别的字段，
-        // 用它会导致原生编辑页的 ★ 和我们的关注不同步）
+        // ST 读卡时以 V2 的 data.extensions.fav 为准；只写根 fav 刷新后会被旧值覆盖。
+        // 两份一起 merge，避免出现 Spec v2 mismatch，也同步原生编辑页的 ★。
         const response = await fetch('/api/characters/merge-attributes', {
             method: 'POST',
             headers: ctx().getRequestHeaders(),
-            body: JSON.stringify({ avatar, fav: next }),
+            body: JSON.stringify({ avatar, fav: next, data: { extensions: { fav: next } } }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
     } catch (error) {
         console.warn('[WB] 收藏角色失败', error);
-        char.fav = !next;
+        char.fav = previousFav;
+        if (extensions) {
+            if (hadExtensionFav) extensions.fav = previousExtensionFav;
+            else delete extensions.fav;
+        } else if (char.data) delete char.data.extensions;
         refreshView();
         toast('收藏失败');
     } finally {
