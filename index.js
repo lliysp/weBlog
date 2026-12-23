@@ -7881,7 +7881,9 @@ function wireEvents() {
     document.addEventListener('change', event => {
         const target = event.target;
         if (!(target instanceof HTMLSelectElement) || !target.multiple) return;
-        if (target.id === 'world_info' || target.closest('.world_entry_edit')) target.blur();
+        if (target.id === 'world_info'
+            || target.id === 'completion_prompt_manager_popup_entry_form_injection_trigger'
+            || target.closest('.world_entry_edit')) target.blur();
     }, true);
 
     // 原生 token 数在生成结束/切 swipe/编辑后才写回；脚注是我们的快照，要在这些事件后只刷新那一楼
