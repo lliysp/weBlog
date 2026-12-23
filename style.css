@@ -8,6 +8,17 @@
    ===================================================================== */
 
 /* ---------- 基础 ---------- */
+/* 自定义 woff2 偶发把 U+2026（…）挤成两个点：主字体用 unicode-range 排除省略号，
+   单独用 ST 自带的 Noto Sans 提供正常的三点字形（正文、版本条、按钮等所有使用 --wb-font 的地方都会用到）。 */
+@font-face {
+    font-family: "WBEllipsis";
+    src: url("/webfonts/NotoSans/NotoSans-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+2026;
+}
+
 @media only screen and (max-width: 768px) {
 
     body.wb {
@@ -5344,7 +5355,10 @@
     }
 
     body.wb #chat .wb-ver-prev::after {
-        left: -8px;
+        left: -14px;
+        right: -8px;
+        top: -15px;
+        bottom: -15px;
     }
 
     body.wb #chat .wb-ver-arrow::after {

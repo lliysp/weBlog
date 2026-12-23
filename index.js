@@ -5529,7 +5529,9 @@ function ensureFontFace(url, family) {
         style.id = 'wb-font-face';
         document.head.appendChild(style);
     }
-    const css = `@font-face{font-family:"${family}";src:url("${url}");font-display:swap;}`;
+    // 自定义字体偶发把 U+2026（…）画成两点；把省略号从主字体里排除，
+    // 让它落到后面 "WBEllipsis" 的 Noto Sans 兜底字形上（见 style.css）。
+    const css = `@font-face{font-family:"${family}";src:url("${url}");font-display:swap;unicode-range:U+0000-2025,U+2027-10FFFF;}`;
     if (style.textContent !== css) style.textContent = css;
 }
 
@@ -5552,7 +5554,7 @@ function applyLook() {
     } else if (look.font === 'custom') {
         const custom = currentCustomFont();
         if (custom) {
-            family = `"${fontFamily(custom.id)}", system-ui, sans-serif`;
+            family = `"${fontFamily(custom.id)}", "WBEllipsis", system-ui, sans-serif`;
             void queueFontFace(custom);
         }
     }
