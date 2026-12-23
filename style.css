@@ -1581,7 +1581,7 @@
         text-overflow: ellipsis;
     }
 
-    /* 可点的楼层号：外观保持低调小标签，点击由 weBlog 转发给 ST-Archive 的「改字」。 */
+    /* 可点的楼层号：纯文字与日期同行，无底色；点击由 weBlog 转发给 ST-Archive 的「改字」。 */
     body.wb #chat .wb-card-meta .wb-floor-id {
         appearance: none;
         -webkit-appearance: none;
@@ -1590,10 +1590,10 @@
         justify-content: center;
         height: 18px;
         margin: 0 0 0 2px;
-        padding: 0 5px;
+        padding: 0;
         border: 0;
-        border-radius: 6px;
-        background: #f5f5f5;
+        border-radius: 0;
+        background: transparent;
         color: #999;
         font: inherit;
         line-height: 1;
@@ -1603,7 +1603,7 @@
     }
 
     body.wb #chat .wb-card-meta .wb-floor-id:active {
-        background: rgba(234, 120, 0, .1);
+        background: transparent;
         color: #d97706;
     }
 
@@ -4293,6 +4293,11 @@
         mask-size: 100% 100%;
         -webkit-mask-repeat: no-repeat;
         mask-repeat: no-repeat;
+    }
+
+    /* 有横幅时别让默认蓝底在图片解码完成前露出来 */
+    body.wb #wb-app .wb-me-banner.has-img {
+        background-color: transparent;
     }
 
     body.wb #wb-app .wb-me-stats {

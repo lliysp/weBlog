@@ -901,6 +901,25 @@ function profileStore() {
     return p;
 }
 
+/** 菜单页装饰图（横幅 / 整页背景）：每次 setView('menu') 都会重建 DOM，
+ *  不提前解码的话背景图会先露出默认蓝底再刷出来。保留解码后的 Image，切页时可直接绘制。 */
+const decorImageCache = new Map();
+function warmDecorImage(url) {
+    if (!url || decorImageCache.has(url)) return;
+    const img = new Image();
+    img.src = url;
+    decorImageCache.set(url, img);
+    img.decode?.().catch(() => {});
+}
+function warmProfileDecorImages() {
+    const p = profileStore();
+    const keep = new Set([p.banner, p.pageBg].filter(Boolean));
+    for (const url of decorImageCache.keys()) {
+        if (!keep.has(url)) decorImageCache.delete(url);
+    }
+    keep.forEach(warmDecorImage);
+}
+
 /** 名字只用「用户设定」里的（persona），不再单独做装饰字段 */
 function profileName() {
     return String(ctx().name1 || '我');
@@ -1065,8 +1084,12 @@ function openProfileDecor() {
     const persistField = async (field, next) => {
         const prev = p[field] || '';
         p[field] = next;
+        if (field === 'banner' || field === 'pageBg') warmProfileDecorImages();
         const saved = await saveSettingsConfirmed();
-        if (!saved) p[field] = prev;
+        if (!saved) {
+            p[field] = prev;
+            if (field === 'banner' || field === 'pageBg') warmProfileDecorImages();
+        }
         return saved;
     };
     const refreshProfilePage = () => {
@@ -4850,9 +4873,14 @@ function chatOpenReady(opening) {
         return false;
     }
     if (String(c.chatId || '') !== String(opening.chatId || '')) return false;
-    const rendered = document.querySelectorAll('#chat .mes').length;
-    const expected = Array.isArray(c.chat) ? c.chat.length : 0;
-    return rendered === expected;
+    const total = Array.isArray(c.chat) ? c.chat.length : 0;
+    if (total <= 0) return !document.querySelector('#chat .mes');
+    // ST 的 printMessages 只画最后 chat_truncation 楼（默认 100）：拿总数等会一直等到超时
+    const truncation = Number(c.powerUserSettings?.chat_truncation) || 0;
+    const wanted = truncation > 0 ? Math.min(total, truncation) : total;
+    if (document.querySelectorAll('#chat .mes').length < wanted) return false;
+    // 最后一楼（mesid = total - 1）已经在 DOM 里，避免把上一场聊天的旧楼层当成打开完成
+    return Boolean(document.querySelector(`#chat .mes[mesid="${total - 1}"]`));
 }
 
 function waitForChatOpen(opening, timeout = 8000) {
@@ -8107,6 +8135,7 @@ function start() {
     if (!isMobile()) return;
     const savedUi = readUiState();
     if (savedUi?.tab === 'recommend' || savedUi?.tab === 'featured') state.tab = savedUi.tab;
+    warmProfileDecorImages();
     lastUiJson = savedUi ? JSON.stringify(savedUi) : '';
     bootChatHold = savedUi?.page === 'chat' && Boolean(savedUi.chat?.chatId);
     restoringUi = true;
