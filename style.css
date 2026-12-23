@@ -2921,15 +2921,16 @@
         color: #616161 !important;
     }
 
-    /* 前面的小勾选框比文字再浅一档（这里是原生 checkbox，只能用 accent-color 改颜色） */
+    /* 「管理扩展」弹窗里的勾选框：原来 #e6e6e6 底配 #a3a3a3 勾太浅，点选后几乎看不见。
+       改成和别处勾选框一样的灰底 + 深灰勾。 */
 
     body.wb .extensions_info input[type="checkbox"] {
         accent-color: #bdbdbd !important;
-        background-color: #e6e6e6 !important;
+        background-color: #d9d9d9 !important;
     }
 
     body.wb .extensions_info input[type="checkbox"]::before {
-        box-shadow: inset 1em 1em #a3a3a3 !important;
+        box-shadow: inset 1em 1em #3a3a3a !important;
     }
 
     body.wb .extensions_info :is(.extension_version, .extension_author) {
