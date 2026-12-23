@@ -2927,6 +2927,7 @@
     body.wb .extensions_info input[type="checkbox"] {
         accent-color: #bdbdbd !important;
         background-color: #d9d9d9 !important;
+        filter: none !important;
     }
 
     body.wb .extensions_info input[type="checkbox"]::before {
@@ -3334,6 +3335,9 @@
         background-color: #d9d9d9 !important;
         border-radius: 4px !important;
         color: #3a3a3a !important;
+        /* ST 基础样式给 checkbox 加了 brightness(1.2)，会把 #d9d9d9 的底直接提成纯白；
+           不清掉滤镜，勾选框点选后就只剩一个勾、方框像消失了一样。 */
+        filter: none !important;
     }
 
     /* 勾选标记跟着走深灰，浅底上才看得见。
@@ -3695,6 +3699,13 @@
     body.wb input[type="checkbox"],
     body.wb input[type="radio"] {
         accent-color: #bdbdbd;
+    }
+
+    /* ST 基础样式给 checkbox 加了 filter: brightness(1.2)，会把浅灰底直接提成纯白，
+       看起来就像点一下方框消失了。所有 checkbox 统一清掉这层滤镜。 */
+
+    body.wb input[type="checkbox"] {
+        filter: none !important;
     }
 }
 
