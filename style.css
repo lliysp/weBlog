@@ -3280,6 +3280,12 @@
 
     /* 条目卡片不要描边（灰底自己就够分块了） */
 
+    /* 条目顶部（状态栏 / 位置 / 深度 / 顺序 / 触发%）原来被全局的 inline-drawer-header
+       刷成 #f2f2f2，和下面的字段不在一个底色上；这里不再单独铺底色。 */
+    body.wb #world_popup .world_entry .inline-drawer-header {
+        background: transparent !important;
+    }
+
     body.wb #world_popup .world_entry,
     body.wb #world_popup .world_entry_form,
     body.wb #world_popup .inline-drawer {
