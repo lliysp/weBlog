@@ -447,20 +447,19 @@ async function waitForRestoreTarget(item, timeout = 8000) {
 
 /** 启动时恢复上次页面：聊天（同一个对话）/ 推荐 / 精选 */
 async function restoreLastUi(saved, appReady) {
-    // mount() 里的 setView('feed') 会触发一轮 refresh；等它把对话列表拉完
+    const savedChat = saved?.page === 'chat' ? saved.chat : null;
+    // mount() 里的 setView('feed') 会触发一轮 refresh；等它把对话列表拉完时，
+    // 同时等 ST 把角色/群组加载完，两个异步等待并行，恢复聊天能早一点开始
+    const targetReadyPromise = savedChat ? waitForRestoreTarget(savedChat) : null;
     const started = performance.now();
     while (state.loading && performance.now() - started < 8000) {
         await new Promise(resolve => setTimeout(resolve, 50));
     }
     if (restoreCancelled) return;
 
-    const savedChat = saved?.page === 'chat' ? saved.chat : null;
     let restoredChat = false;
     if (savedChat && state.loaded) {
-        // 先等 ST 把角色/群组加载完；否则列表是空的，findRestoreChat 会误判对话不存在
-        const targetReady = await waitForRestoreTarget(savedChat);
-        if (restoreCancelled) return;
-        await appReady;
+        const [targetReady] = await Promise.all([targetReadyPromise, appReady]);
         if (restoreCancelled) return;
         if (targetReady) {
             const item = await findRestoreChat(savedChat);
@@ -5045,6 +5044,10 @@ function showBootCover() {
         el.id = 'wb-boot-cover';
         document.body.appendChild(el);
     }
+    // 不能只给一块纯白：等 ST 初始化 + 拉长聊天期间用户会以为没加载出来
+    el.innerHTML = `
+        <div class="wb-co-dots"><i></i><i></i><i></i></div>
+        <div class="wb-co-title">正在打开对话…</div>`;
     el.classList.add('is-on');
 }
 

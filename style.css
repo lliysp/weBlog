@@ -2921,17 +2921,17 @@
         color: #616161 !important;
     }
 
-    /* 「管理扩展」弹窗里的勾选框：原来 #e6e6e6 底配 #a3a3a3 勾太浅，点选后几乎看不见。
-       改成和别处勾选框一样的灰底 + 深灰勾。 */
+    /* 「管理扩展」弹窗里的勾选框：灰框 + 白底 + 灰勾。 */
 
     body.wb .extensions_info input[type="checkbox"] {
         accent-color: #bdbdbd !important;
-        background-color: #d9d9d9 !important;
+        background-color: #ffffff !important;
+        border: 1.5px solid #cfcfcf !important;
         filter: none !important;
     }
 
     body.wb .extensions_info input[type="checkbox"]::before {
-        box-shadow: inset 1em 1em #3a3a3a !important;
+        box-shadow: inset 1em 1em #7d7d7d !important;
     }
 
     body.wb .extensions_info :is(.extension_version, .extension_author) {
@@ -3327,15 +3327,24 @@
         display: none !important;
     }
 
-    /* 勾选框：回到「灰底 + 深灰勾」那一版（用户明确要这版，别再改成白底灰框）。
-       原生正则在 dialog.popup 里，不在 .drawer-content 里，也要套用同一套颜色。 */
+    /* 勾选框（抽屉 + 弹窗）：灰框 + 白底 + 灰勾。
+       原生正则在 dialog.popup 里，不在 .drawer-content 里，也要套用同一套样式。 */
 
-    body.wb .drawer-content :where(input[type="checkbox"], input[type="radio"]),
-    body.wb :where(dialog.popup, #dialogue_popup) input[type="checkbox"] {
+    body.wb .drawer-content input[type="radio"] {
         background-color: #d9d9d9 !important;
         border-radius: 4px !important;
         color: #3a3a3a !important;
-        /* ST 基础样式给 checkbox 加了 brightness(1.2)，会把 #d9d9d9 的底直接提成纯白；
+    }
+
+    body.wb .drawer-content input[type="checkbox"],
+    body.wb :where(dialog.popup, #dialogue_popup) input[type="checkbox"] {
+        background-color: #ffffff !important;
+        border: 1.5px solid #cfcfcf !important;
+        border-radius: 4px !important;
+        color: #7d7d7d !important;
+        outline: none !important;
+        box-shadow: none !important;
+        /* ST 基础样式给 checkbox 加了 brightness(1.2)，会把白底和灰框一起提亮到看不见；
            不清掉滤镜，勾选框点选后就只剩一个勾、方框像消失了一样。 */
         filter: none !important;
     }
@@ -3346,7 +3355,7 @@
 
     body.wb .drawer-content input[type="checkbox"]::before,
     body.wb :where(dialog.popup, #dialogue_popup) input[type="checkbox"]::before {
-        box-shadow: inset 1em 1em #3a3a3a !important;
+        box-shadow: inset 1em 1em #7d7d7d !important;
     }
 
     body.wb .drawer-content .neo-range-slider {
@@ -4155,7 +4164,15 @@
     }
 
     body.wb #wb-boot-cover.is-on {
-        display: block;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0 24px;
+        box-sizing: border-box;
+        color: #1f1f1f;
+        text-align: center;
     }
 }
 
@@ -5246,18 +5263,18 @@
 }
 
    /* ST 原生 input[type=checkbox] 的底色是 --SmartThemeBodyColor（我们设成深灰），
-   所以世界书面板里点下去是黑的，要再点一下才看出颜色。这里统一成浅灰底 + 橙勾。 */
+   所以世界书面板里点下去是黑的，要再点一下才看出颜色。这里统一成灰框 + 白底 + 灰勾。 */
 @media (max-width: 768px) {
     body.wb #sheld input[type='checkbox'] {
-        background-color: #f2f2f2 !important;
-        border: 1px solid #e5e5e5 !important;
+        background-color: #ffffff !important;
+        border: 1.5px solid #cfcfcf !important;
         outline: none !important;
         box-shadow: none !important;
         filter: none !important;
     }
 
     body.wb #sheld input[type='checkbox']::before {
-        box-shadow: inset 1em 1em #ff8200 !important;
+        box-shadow: inset 1em 1em #7d7d7d !important;
     }
 
     body.wb #sheld input[type='checkbox']:disabled {
@@ -6405,7 +6422,8 @@ body.wb #wb-chat-opening {
     left: 0;
     width: 100vw;
     height: var(--wb-vh, 100vh);
-    z-index: 2147483400;
+    /* 必须高于启动恢复用的 #wb-boot-cover（2147483500），否则带名字的加载页会被纯色幕盖住 */
+    z-index: 2147483600;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -6418,13 +6436,13 @@ body.wb #wb-chat-opening {
     text-align: center;
 }
 
-body.wb #wb-chat-opening .wb-co-dots {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-dots {
     display: flex;
     gap: 6px;
     margin-bottom: 4px;
 }
 
-body.wb #wb-chat-opening .wb-co-dots i {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-dots i {
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -6432,20 +6450,20 @@ body.wb #wb-chat-opening .wb-co-dots i {
     animation: wb-co-bounce 1s infinite ease-in-out;
 }
 
-body.wb #wb-chat-opening .wb-co-dots i:nth-child(2) {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-dots i:nth-child(2) {
     animation-delay: .15s;
 }
 
-body.wb #wb-chat-opening .wb-co-dots i:nth-child(3) {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-dots i:nth-child(3) {
     animation-delay: .3s;
 }
 
-body.wb #wb-chat-opening .wb-co-title {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-title {
     font-size: 15px;
     color: #666;
 }
 
-body.wb #wb-chat-opening .wb-co-name {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-name {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -6455,7 +6473,7 @@ body.wb #wb-chat-opening .wb-co-name {
     color: #1f1f1f;
 }
 
-body.wb #wb-chat-opening .wb-co-sub {
+body.wb :where(#wb-boot-cover, #wb-chat-opening) .wb-co-sub {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
