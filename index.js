@@ -2699,6 +2699,80 @@ function teardownWorldSelect() {
     if (select) select.classList.remove('wb-world-native-hidden');
 }
 
+/** 世界书条目编辑里的两个筛选多选（角色筛选 / 生成触发器）也是原生 select multiple。
+ *  手机点选项时，焦点态的选中行会被系统高亮成黑条，点空白失焦才恢复；部分安卓无视 option CSS。
+ *  和上面的全局世界书列表一样，把原生 select 藏起来、用自绘列表读写它的 option。 */
+const ENTRY_FILTER_SELECTOR = '.world_entry_edit select[name="characterFilter"], .world_entry_edit select[name="triggers"]';
+let entryFilterObserver = null;
+
+function enhanceEntryFilterSelect(select) {
+    if (!(select instanceof HTMLSelectElement) || !select.multiple || select.dataset.wbList === '1') return;
+    select.dataset.wbList = '1';
+
+    const host = document.createElement('div');
+    host.className = 'wb-world-native';
+    select.after(host);
+    select.classList.add('wb-world-native-hidden');
+
+    const render = () => {
+        const rows = [...select.options]
+            .map((option, index) => ({ option, index }))
+            .filter(({ option }) => option.value !== '');
+        if (!rows.length) {
+            const placeholder = [...select.options].find(option => option.value === '')?.text || '';
+            host.innerHTML = placeholder ? `<div class="wb-world-empty">${esc(placeholder)}</div>` : '';
+            return;
+        }
+        host.innerHTML = rows.map(({ option, index }) =>
+            `<button type="button" class="wb-world-item ${option.selected ? 'is-on' : ''}" data-idx="${index}">
+                <span class="wb-world-item-mark"></span>
+                <span class="wb-world-item-name">${esc(option.text)}</span>
+            </button>`).join('');
+    };
+
+    host.addEventListener('click', event => {
+        const btn = event.target.closest('[data-idx]');
+        if (!btn) return;
+        const option = select.options[Number(btn.dataset.idx)];
+        if (!option || !option.value) return;
+        option.selected = !option.selected;
+        // triggers 监听 input、characterFilter 监听 change；两个都派发，保存逻辑仍走原生
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    // ST 初始化时用 .val() 改选中项并 trigger('input'/'change')，跟着它把勾重画
+    select.addEventListener('input', render);
+    select.addEventListener('change', render);
+
+    render();
+    new MutationObserver(render).observe(select, { childList: true, subtree: true });
+}
+
+function scanEntryFilterSelects(root) {
+    if (root instanceof HTMLSelectElement && root.matches(ENTRY_FILTER_SELECTOR)) enhanceEntryFilterSelect(root);
+    root.querySelectorAll?.(ENTRY_FILTER_SELECTOR).forEach(enhanceEntryFilterSelect);
+}
+
+/** 条目编辑是展开时才由原生插入 DOM 的，所以在世界书画布里等它出现 */
+function setupEntryFilterLists() {
+    const root = document.getElementById('WorldInfo');
+    if (!root || entryFilterObserver) return;
+    scanEntryFilterSelects(root);
+    entryFilterObserver = new MutationObserver(records => {
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (!(node instanceof Element)) continue;
+                if (node.matches?.(ENTRY_FILTER_SELECTOR) || node.querySelector?.(ENTRY_FILTER_SELECTOR)) {
+                    scanEntryFilterSelects(root);
+                    return;
+                }
+            }
+        }
+    });
+    entryFilterObserver.observe(root, { childList: true, subtree: true });
+}
+
 /** 开世界书面板：等原生把 option 渲染出来、换成自绘列表之后再露出来，
  *  否则会先看到原生多选（深灰选中条）闪一下 */
 function openWorldPanel({ fromChat = false } = {}) {
@@ -8080,6 +8154,8 @@ function wireEvents() {
         if (event.target instanceof Element && event.target.closest('#chat')) closeComposer();
     }, { capture: true, passive: true });
     window.matchMedia(MOBILE_MQ).addEventListener('change', () => updateMode());
+
+    setupEntryFilterLists();
 
     updateViewportHeight();
     window.addEventListener('resize', updateViewportHeight, { passive: true });

@@ -5237,7 +5237,8 @@
    原生 select multiple 在部分安卓上无视 option 的 CSS，选中项是系统深灰条；
    这里把 select 藏掉，用它的 option 数据画一层浅色列表（勾选仍写回原生） */
 @media (max-width: 768px) {
-    body.wb #WorldInfo select#world_info.wb-world-native-hidden {
+    body.wb #WorldInfo select#world_info.wb-world-native-hidden,
+    body.wb #WorldInfo .world_entry_edit select.wb-world-native-hidden {
         display: none !important;
     }
 
@@ -5299,6 +5300,12 @@
     body.wb .wb-world-native .wb-world-item.is-on .wb-world-item-name {
         color: #ff8200;
         font-weight: 600;
+    }
+
+    body.wb .wb-world-native .wb-world-empty {
+        padding: 9px 10px;
+        font-size: 14px;
+        color: #9a9a9a;
     }
 }
    /* ST 原生 input[type=checkbox] 的底色是 --SmartThemeBodyColor（我们设成深灰），
