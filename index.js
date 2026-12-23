@@ -2653,73 +2653,9 @@ async function deleteGroupById(id) {
     }
 }
 
-/** 世界书面板的「已启用的世界书（全局有效）」是原生多选 <select multiple>。
- *  部分安卓浏览器无视 option 的 CSS（选中项永远是系统深灰条 + 白字），
- *  所以这里把原生 select 藏起来，用它自己的 option 数据画一层浅色列表；
- *  勾选仍然写回原生 select 并派发 change，保存逻辑完全走原生。 */
-let worldHostObserver = null;
-
-function enhanceWorldSelect() {
-    const select = document.getElementById('world_info');
-    if (!select || !select.multiple || document.querySelector('.wb-world-native')) return;
-
-    const host = document.createElement('div');
-    host.className = 'wb-world-native';
-    select.after(host);
-    select.classList.add('wb-world-native-hidden');
-
-    const render = () => {
-        host.innerHTML = [...select.options].map((option, index) =>
-            `<button type="button" class="wb-world-item ${option.selected ? 'is-on' : ''}" data-idx="${index}">
-                <span class="wb-world-item-mark"></span>
-                <span class="wb-world-item-name">${esc(option.text)}</span>
-            </button>`).join('');
-    };
-
-    host.addEventListener('click', event => {
-        const btn = event.target.closest('[data-idx]');
-        if (!btn) return;
-        const option = select.options[Number(btn.dataset.idx)];
-        if (!option) return;
-        option.selected = !option.selected;
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        btn.classList.toggle('is-on', option.selected);
-    });
-
-    render();
-    worldHostObserver = new MutationObserver(render);
-    worldHostObserver.observe(select, { childList: true });
-}
-
-function teardownWorldSelect() {
-    worldHostObserver?.disconnect();
-    worldHostObserver = null;
-    document.querySelector('.wb-world-native')?.remove();
-    const select = document.getElementById('world_info');
-    if (select) select.classList.remove('wb-world-native-hidden');
-}
-
-/** 开世界书面板：等原生把 option 渲染出来、换成自绘列表之后再露出来，
- *  否则会先看到原生多选（深灰选中条）闪一下 */
+/** 开世界书面板：全局世界书用原生多选（选完由 wireEvents 的 change 监听立刻 blur 去掉焦点高亮） */
 function openWorldPanel({ fromChat = false } = {}) {
-    const handle = openDrawerFromMenu('WI-SP-button', '世界书', { deferHide: true, fromChat });
-    if (!handle) return;
-    const started = performance.now();
-    const attempt = () => {
-        if (!handle.isActive()) return;
-        const select = document.getElementById('world_info');
-        if (select && select.options.length) {
-            enhanceWorldSelect();
-            requestAnimationFrame(() => { if (handle.isActive()) handle.reveal(); });
-            return;
-        }
-        if (performance.now() - started > 2500) {
-            handle.reveal();
-            return;
-        }
-        setTimeout(attempt, 60);
-    };
-    attempt();
+    openDrawerFromMenu('WI-SP-button', '世界书', { fromChat });
 }
 
 function openGroupMenu(id) {
@@ -3306,7 +3242,6 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
         notifyRevealed();
         // 只在调用方确实是「角色原生编辑」时，才把编辑页上的收藏/名字同步回对应的角色
         try { onBeforeRestore?.(); } catch (error) { console.warn('[WB] 关闭前同步失败', error); }
-        teardownWorldSelect();
         document.body.classList.remove('wb-panel-open', 'wb-persona-edit');
         updateMode();
         // 从聊天页打开的抽屉：关掉就回聊天，别把首页/菜单页放出来
@@ -7936,12 +7871,12 @@ function wireEvents() {
         c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => updateMode());
     } catch { /* 事件不可用就只靠观察器 */ }
 
-    // 世界书条目编辑里的筛选多选：焦点还在 select 上时 Chromium 用系统高亮画选中行（黑条），
-    // 失焦后才轮到我们的浅灰 + 橙字。照 srBook：选完立刻 blur，让样式马上生效。
+    // 世界书的多选（全局世界书 + 条目编辑里的筛选）：焦点还在 select 上时 Chromium 用系统高亮
+    // 画选中行（黑条），失焦后才轮到我们的浅灰 + 橙字。照 srBook：选完立刻 blur，让样式马上生效。
     document.addEventListener('change', event => {
         const target = event.target;
-        if (target instanceof HTMLSelectElement && target.multiple
-            && target.closest('.world_entry_edit')) target.blur();
+        if (!(target instanceof HTMLSelectElement) || !target.multiple) return;
+        if (target.id === 'world_info' || target.closest('.world_entry_edit')) target.blur();
     }, true);
 
     // 原生 token 数在生成结束/切 swipe/编辑后才写回；脚注是我们的快照，要在这些事件后只刷新那一楼

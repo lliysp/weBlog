@@ -5233,75 +5233,6 @@
     }
 }
 
-/* ---------- 世界书面板：自绘的全局世界书列表 ----------
-   原生 select multiple 在部分安卓上无视 option 的 CSS，选中项是系统深灰条；
-   这里把 select 藏掉，用它的 option 数据画一层浅色列表（勾选仍写回原生） */
-@media (max-width: 768px) {
-    body.wb #WorldInfo select#world_info.wb-world-native-hidden {
-        display: none !important;
-    }
-
-    body.wb .wb-world-native {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        padding: 6px;
-        margin-bottom: 6px;
-        border-radius: 10px;
-        background: #f5f5f5;
-        /* 只露 4 行（每行约 38px + 间距），多的在里面滑 */
-        max-height: 170px;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-    }
-
-    body.wb .wb-world-native .wb-world-item {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        width: 100%;
-        padding: 9px 10px;
-        border: 0;
-        border-radius: 8px;
-        background: transparent;
-        font-size: 14px;
-        color: #333;
-        text-align: left;
-        font-family: inherit;
-    }
-
-    body.wb .wb-world-native .wb-world-item-mark {
-        flex: 0 0 auto;
-        width: 18px;
-        height: 18px;
-        border-radius: 5px;
-        background: #e3e3e3;
-        position: relative;
-    }
-
-    body.wb .wb-world-native .wb-world-item.is-on .wb-world-item-mark {
-        background: #ffe9cf;
-    }
-
-    body.wb .wb-world-native .wb-world-item.is-on .wb-world-item-mark::after {
-        content: '';
-        position: absolute;
-        left: 6px;
-        top: 3px;
-        width: 4px;
-        height: 9px;
-        border: 2px solid #ff8200;
-        border-top: 0;
-        border-left: 0;
-        transform: rotate(42deg);
-    }
-
-    body.wb .wb-world-native .wb-world-item.is-on .wb-world-item-name {
-        color: #ff8200;
-        font-weight: 600;
-    }
-
-}
    /* ST 原生 input[type=checkbox] 的底色是 --SmartThemeBodyColor（我们设成深灰），
    所以世界书面板里点下去是黑的，要再点一下才看出颜色。这里统一成浅灰底 + 橙勾。 */
 @media (max-width: 768px) {
@@ -5342,10 +5273,11 @@
     body.wb #WorldInfo #world_info option {
         padding: 5px 8px;
         color: #333 !important;
-        background: transparent !important;
+        background: #f5f5f5 !important;
     }
 
     body.wb #WorldInfo #world_info option:checked {
+        background: #e6e6e6 !important;
         color: #ff8200 !important;
         font-weight: 600;
     }
