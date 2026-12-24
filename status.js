@@ -14,7 +14,6 @@ const STATUS_STAT_FIELDS = [
     ['comments', '评论', 0],
     ['likes', '赞', 0],
 ];
-const STATUS_EMOJI = '😊';
 const DEFAULT_STATUS_BG = '#f2f2f2';
 const STATUS_ICON = {
     mind: '<svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg>',
@@ -322,7 +321,7 @@ export function initStatusBar(deps) {
                     ${avatarMarkup(current)}
                     <div class="wb-st-head-info">
                         <div class="wb-st-name-row"><span class="wb-st-name${nameClass}">${esc(owner.name)}</span>${vip}</div>
-                        <span class="wb-st-status-pill" style="background:${statusBg};color:${statusFg}"><span class="wb-st-status-emoji" aria-hidden="true">${STATUS_EMOJI}</span><span class="wb-st-status-text${missing(statusList.length)}">${esc(statusText)}</span></span>
+                        <span class="wb-st-status-pill" style="background:${statusBg};color:${statusFg}"><span class="wb-st-status-text${missing(statusList.length)}">${esc(statusText)}</span></span>
                     </div>
                 </div>
                 <div class="wb-st-stats">
@@ -402,7 +401,7 @@ export function initStatusBar(deps) {
                 <div class="wb-decor-hint">只用于状态主页顶部封面；留空会回落到这个角色的卡片背景，再没有就是浅灰渐变</div>
                 <div class="wb-decor-sub">状态</div>
                 <label class="wb-decor-source">状态底色<button type="button" class="wb-st-color-btn" data-sd="statusbg" aria-label="选择状态底色" style="background:${view.statusBg}"></button></label>
-                <div class="wb-decor-hint">状态前面的表情固定是 ${STATUS_EMOJI}；底色跟状态胶囊走，字色按深浅自动切换</div>
+                <div class="wb-decor-hint">状态胶囊不显示表情，只显示文字；底色跟状态胶囊走，字色按深浅自动切换</div>
                 <div class="wb-decor-sub">数据</div>
                 <div class="wb-decor-nums">${nums}</div>
                 <div class="wb-decor-hint">粉丝 / 关注 / 转评赞显示在资料区；转发 / 评论 / 赞显示在潜台词微博底部。封面、底色和数字都按当前角色保存</div>
