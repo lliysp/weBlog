@@ -6855,6 +6855,9 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     /* 尾部状态坞：跟着 #chat 一起滚动，挂在聊天最后一条消息后面 */
     body.wb #wb-status-dock {
         flex: 0 0 auto;
+        /* #chat 是 flex column；固定 order 让状态坞永远视觉排在所有消息后面，
+           新消息追加在它后面（DOM）也不会先出现在状态坞下面再跳回来 */
+        order: 999;
         display: flex;
         flex-direction: column;
         align-items: stretch;

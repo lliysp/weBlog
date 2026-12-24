@@ -273,10 +273,16 @@ export function initStatusBar(deps) {
         if (root.parentElement !== dock) dock.appendChild(root);
         if (tailBtn.parentElement !== dock) dock.appendChild(tailBtn);
         if (chat) {
-            if (dock.parentElement !== chat || chat.lastElementChild !== dock) chat.appendChild(dock);
+            // 只保证挂在 #chat 里，不再跟着每条新消息搬 DOM——视觉上靠 CSS order:999 排在最后，
+            // 否则发送消息后把状态坞从新楼层前面挪到后面，会看到聊天内容“一跳一跳”。
+            if (dock.parentElement !== chat) chat.appendChild(dock);
         } else if (dock.parentElement !== document.body) {
             document.body.appendChild(dock);
         }
+    }
+
+    function setHidden(el, hidden) {
+        if (el && Boolean(el.hidden) !== Boolean(hidden)) el.hidden = Boolean(hidden);
     }
 
     function avatarMarkup(snap, small = false) {
@@ -560,26 +566,27 @@ export function initStatusBar(deps) {
         if (!tailBtn) return;
         const sw = switches();
         const visible = isChat() && sw.tail;
-        tailBtn.hidden = !visible;
+        setHidden(tailBtn, !visible);
         if (!visible) return;
         tailBtn.classList.toggle('is-open', open);
         tailBtn.setAttribute('aria-expanded', String(open));
-        tailBtn.textContent = open ? '点击退出主页 ▾' : '点击进入主页 ▸';
+        const label = open ? '点击退出主页 ▾' : '点击进入主页 ▸';
+        if (tailBtn.textContent !== label) tailBtn.textContent = label;
     }
 
     function applyVisibility() {
         ensureDom();
         const active = statusActive();
         if (!active) {
-            if (root) root.hidden = true;
-            if (tailBtn) tailBtn.hidden = true;
-            if (dock) dock.hidden = true;
+            setHidden(root, true);
+            setHidden(tailBtn, true);
+            setHidden(dock, true);
             document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
             return;
         }
         const sw = switches();
-        if (dock) dock.hidden = !(open || sw.tail);
-        if (root) root.hidden = !open;
+        setHidden(dock, !(open || sw.tail));
+        setHidden(root, !open);
         document.body.classList.toggle('wb-status-open', open);
         document.body.classList.toggle('wb-status-tail-on', sw.tail);
         updateTail();
@@ -593,9 +600,9 @@ export function initStatusBar(deps) {
             savedScrollTop = null;
             current = null;
             lastKey = '';
-            if (root) root.hidden = true;
-            if (tailBtn) tailBtn.hidden = true;
-            if (dock) dock.hidden = true;
+            setHidden(root, true);
+            setHidden(tailBtn, true);
+            setHidden(dock, true);
             document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
             return;
         }
@@ -686,7 +693,7 @@ export function initStatusBar(deps) {
                 source.on(types.CHAT_CHANGED, () => {
                     open = false;
                     savedScrollTop = null;
-                    if (root) root.hidden = true;
+                    setHidden(root, true);
                     document.body.classList.remove('wb-status-open');
                     schedule(180);
                 });
