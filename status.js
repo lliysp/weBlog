@@ -6,7 +6,16 @@
  * 本文件只管状态栏自身；头像框/认证/会员/卡片背景/来源都复用角色装饰数据。
  */
 
-const STATUS_STATS = { fans: 520, following: 1314, interactions: 99 };
+const STATUS_STAT_FIELDS = [
+    ['fans', '粉丝', 520],
+    ['following', '关注', 1314],
+    ['interactions', '转评赞', 99],
+    ['reposts', '转发', 0],
+    ['comments', '评论', 0],
+    ['likes', '赞', 0],
+];
+const STATUS_EMOJI = '😊';
+const DEFAULT_STATUS_BG = '#f2f2f2';
 const STATUS_ICON = {
     mind: '<svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg>',
     place: '<svg viewBox="0 0 24 24"><path d="M12 21s6.5-6.1 6.5-11.1A6.5 6.5 0 0 0 5.5 9.9C5.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>',
@@ -24,6 +33,21 @@ function normalizeStatus(value) {
     const text = textOf(value);
     if (!text) return [];
     return text.split(/\s*[·•・|｜,，、/]\s*/).map(item => item.trim()).filter(Boolean);
+}
+
+function normalizeColor(value, fallback = DEFAULT_STATUS_BG) {
+    const text = String(value ?? '').trim();
+    return /^#[0-9a-f]{6}$/i.test(text) ? text.toLowerCase() : fallback;
+}
+
+function readableTextColor(hex) {
+    const match = /^#([0-9a-f]{6})$/i.exec(hex || '');
+    if (!match) return '#6b6b6b';
+    const value = parseInt(match[1], 16);
+    const r = (value >> 16) & 255;
+    const g = (value >> 8) & 255;
+    const b = value & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.56 ? '#ffffff' : '#6b6b6b';
 }
 
 /** 解析一个 <wb-status> 里的 JSON；mood 是旧字段，有的话并入 status。 */
@@ -79,13 +103,44 @@ export function initStatusBar(deps) {
     const ctx = deps.getContext;
     const esc = deps.esc;
     const icons = deps.icons || {};
+    let dock = null;
     let root = null;
     let tailBtn = null;
     let open = false;
+    let savedScrollTop = null;
     let current = null;
     let lastKey = '';
     let timer = 0;
     let formatterHooked = false;
+
+    function statusStore() {
+        const c = ctx();
+        if (!c.extensionSettings || typeof c.extensionSettings !== 'object') c.extensionSettings = {};
+        if (!c.extensionSettings.wb || typeof c.extensionSettings.wb !== 'object') c.extensionSettings.wb = {};
+        const wb = c.extensionSettings.wb;
+        if (!wb.statusDeco || typeof wb.statusDeco !== 'object') wb.statusDeco = {};
+        return wb.statusDeco;
+    }
+
+    function normalizeStats(raw) {
+        const out = {};
+        for (const [key, , fallback] of STATUS_STAT_FIELDS) {
+            const value = Number(raw?.[key]);
+            out[key] = Number.isFinite(value) && value >= 0
+                ? Math.min(999999999, Math.round(value))
+                : fallback;
+        }
+        return out;
+    }
+
+    function statusDecorFor(decoKey) {
+        const raw = decoKey ? statusStore()[decoKey] : null;
+        return {
+            cover: typeof raw?.cover === 'string' ? raw.cover : '',
+            stats: normalizeStats(raw?.stats),
+            statusBg: normalizeColor(raw?.statusBg),
+        };
+    }
 
     function isChat() {
         try {
@@ -179,14 +234,20 @@ export function initStatusBar(deps) {
             data: located.data,
             owner,
             deco: decorateFor(owner.decoKey),
+            statusDeco: statusDecorFor(owner.decoKey),
             switches: switches(),
         };
     }
 
     function ensureDom() {
-        const host = document.getElementById('sheld') || document.body;
-        if (!root || !root.isConnected) {
-            root?.remove();
+        const chat = document.getElementById('chat');
+        if (!dock) {
+            dock = document.createElement('div');
+            dock.id = 'wb-status-dock';
+            dock.className = 'wb-st-dock';
+            dock.hidden = true;
+        }
+        if (!root) {
             root = document.createElement('section');
             root.id = 'wb-status-home';
             root.className = 'wb-st-home';
@@ -195,26 +256,26 @@ export function initStatusBar(deps) {
             root.addEventListener('click', event => {
                 const target = event.target instanceof Element ? event.target : null;
                 if (!target) return;
-                if (target.closest('[data-st="back"]')) {
-                    closeHome();
-                    return;
-                }
                 if (target.closest('[data-st="decor"]')) {
                     const owner = current?.owner;
-                    if (owner?.decoKey) deps.openCharDecor(owner.decoKey, owner.name);
+                    if (owner?.decoKey) openStatusDecorPanel(owner);
                 }
             });
-            host.appendChild(root);
         }
-        if (!tailBtn || !tailBtn.isConnected) {
-            tailBtn?.remove();
+        if (!tailBtn) {
             tailBtn = document.createElement('button');
             tailBtn.type = 'button';
             tailBtn.id = 'wb-status-tail';
             tailBtn.className = 'wb-st-tail';
             tailBtn.hidden = true;
             tailBtn.addEventListener('click', () => toggleFromTail());
-            host.appendChild(tailBtn);
+        }
+        if (root.parentElement !== dock) dock.appendChild(root);
+        if (tailBtn.parentElement !== dock) dock.appendChild(tailBtn);
+        if (chat) {
+            if (dock.parentElement !== chat || chat.lastElementChild !== dock) chat.appendChild(dock);
+        } else if (dock.parentElement !== document.body) {
+            document.body.appendChild(dock);
         }
     }
 
@@ -230,7 +291,10 @@ export function initStatusBar(deps) {
 
     function renderHome() {
         if (!root || !current) return;
-        const { data, owner, deco } = current;
+        const { data, owner, deco, statusDeco } = current;
+        const stats = statusDeco.stats;
+        const statusBg = statusDeco.statusBg;
+        const statusFg = readableTextColor(statusBg);
         const statusList = data?.status || [];
         const statusText = statusList.length ? statusList.join(' · ') : '暂无状态';
         const mindText = data?.mind || '暂无心理';
@@ -239,28 +303,26 @@ export function initStatusBar(deps) {
         const subtextText = data?.subtext || '暂无潜台词';
         const nameClass = deco.level > 0 ? ' wb-vip-name' : '';
         const vip = deps.vipBadge(deco.level, deco.vipStyle);
-        const cover = deco.cardBg ? `<img src="${esc(deco.cardBg)}" alt="" onerror="this.remove()">` : '';
-        const plusIcon = icons.plus || '<span>⊕</span>';
+        const coverSrc = statusDeco.cover || deco.cardBg;
+        const cover = coverSrc ? `<img src="${esc(coverSrc)}" alt="" onerror="this.remove()">` : '';
         const chevron = icons.chevron || '<span>⌄</span>';
-        const act = (icon, label) => `<span class="wb-st-act">${icon || ''}<span>${label}</span></span>`;
+        const act = (icon, label, count) => `<span class="wb-st-act">${icon || ''}<span>${label} ${Number(count) || 0}</span></span>`;
         const missing = condition => condition ? '' : ' is-missing';
 
         root.innerHTML = `
-            <div class="wb-st-cover">${cover}
-                <button type="button" class="wb-st-back" data-st="back" aria-label="退出主页">‹</button>
-            </div>
+            <div class="wb-st-cover">${cover}</div>
             <div class="wb-st-sheet">
                 <div class="wb-st-head">
                     ${avatarMarkup(current)}
                     <div class="wb-st-head-info">
                         <div class="wb-st-name-row"><span class="wb-st-name${nameClass}">${esc(owner.name)}</span>${vip}</div>
-                        <span class="wb-st-status-pill${missing(statusList.length)}">${plusIcon}<span class="wb-st-status-text">${esc(statusText)}</span></span>
+                        <span class="wb-st-status-pill" style="background:${statusBg};color:${statusFg}"><span class="wb-st-status-emoji" aria-hidden="true">${STATUS_EMOJI}</span><span class="wb-st-status-text${missing(statusList.length)}">${esc(statusText)}</span></span>
                     </div>
                 </div>
                 <div class="wb-st-stats">
-                    <span><b>${STATUS_STATS.fans}</b>粉丝</span>
-                    <span><b>${STATUS_STATS.following}</b>关注</span>
-                    <span><b>${STATUS_STATS.interactions}</b>转评赞</span>
+                    <span><b>${stats.fans}</b>粉丝</span>
+                    <span><b>${stats.following}</b>关注</span>
+                    <span><b>${stats.interactions}</b>转评赞</span>
                 </div>
                 <div class="wb-st-bio">
                     <div class="wb-st-bio-row">
@@ -279,7 +341,7 @@ export function initStatusBar(deps) {
                     <span class="wb-st-tab is-on">微博</span>
                     <span class="wb-st-tab">超话</span>
                     <span class="wb-st-tab">相册</span>
-                    <button type="button" class="wb-st-add" data-st="decor" aria-label="编辑角色装饰" title="编辑角色装饰">＋</button>
+                    <button type="button" class="wb-st-add" data-st="decor" aria-label="装饰状态栏" title="装饰状态栏">＋</button>
                 </div>
                 <div class="wb-st-filterbar">
                     <span>全部微博</span>
@@ -299,12 +361,199 @@ export function initStatusBar(deps) {
                     </div>
                     <div class="wb-st-post-body${missing(data?.subtext)}">${esc(subtextText)}</div>
                     <div class="wb-st-post-actions">
-                        ${act(icons.repost, '转发')}
-                        ${act(icons.comment, '评论')}
-                        ${act(icons.like, '赞')}
+                        ${act(icons.repost, '转发', stats.reposts)}
+                        ${act(icons.comment, '评论', stats.comments)}
+                        ${act(icons.like, '赞', stats.likes)}
                     </div>
                 </article>
             </div>`;
+    }
+
+    function openStatusDecorPanel(owner) {
+        if (!owner?.decoKey) return;
+        const key = owner.decoKey;
+        const view = statusDecorFor(key);
+        document.getElementById('wb-decor')?.remove();
+        const box = document.createElement('div');
+        box.id = 'wb-decor';
+        const nums = STATUS_STAT_FIELDS.map(([field, label]) =>
+            `<label>${label}<input data-sd-num="${field}" type="number" min="0" max="999999999" inputmode="numeric" value="${view.stats[field]}"></label>`).join('');
+        const cover = view.cover;
+        box.innerHTML = `
+            <div class="wb-sheet-mask" data-sd="cancel"></div>
+            <div class="wb-sheet-panel">
+                <div class="wb-sheet-title">装饰状态栏${owner.name ? ` · ${esc(owner.name)}` : ''}</div>
+                <div class="wb-decor-sub">封面图</div>
+                ${cover
+                    ? `<div class="wb-decor-media">
+                            <span class="wb-ph"><img src="${esc(cover)}" alt=""></span>
+                            <div class="wb-decor-media-actions">
+                                <button type="button" class="wb-decor-media-btn" data-sd="cover">更换</button>
+                                <button type="button" class="wb-decor-media-btn is-danger" data-sd="coverdel">删除</button>
+                            </div>
+                       </div>`
+                    : '<div class="wb-decor-grid"><button type="button" class="wb-decor-add" data-sd="cover" aria-label="上传封面图">＋</button></div>'}
+                <div class="wb-decor-hint">只用于状态主页顶部封面；留空会回落到这个角色的卡片背景，再没有就是浅灰渐变</div>
+                <div class="wb-decor-sub">状态</div>
+                <label class="wb-decor-source">状态底色<button type="button" class="wb-st-color-btn" data-sd="statusbg" aria-label="选择状态底色" style="background:${view.statusBg}"></button></label>
+                <div class="wb-decor-hint">状态前面的表情固定是 ${STATUS_EMOJI}；底色跟状态胶囊走，字色按深浅自动切换</div>
+                <div class="wb-decor-sub">数据</div>
+                <div class="wb-decor-nums">${nums}</div>
+                <div class="wb-decor-hint">粉丝 / 关注 / 转评赞显示在资料区；转发 / 评论 / 赞显示在潜台词微博底部。封面、底色和数字都按当前角色保存</div>
+                <div class="wb-decor-actions">
+                    <button type="button" class="wb-sheet-row is-cancel" data-sd="cancel">取消</button>
+                    <button type="button" class="wb-sheet-row" data-sd="save">保存</button>
+                </div>
+            </div>`;
+        document.body.appendChild(box);
+
+        let busy = false;
+        const savedState = () => {
+            const record = statusStore()[key];
+            return record && typeof record === 'object' ? JSON.parse(JSON.stringify(record)) : null;
+        };
+        const restoreRecord = before => {
+            const dict = statusStore();
+            if (before) dict[key] = before;
+            else delete dict[key];
+        };
+        const reopen = () => {
+            box.remove();
+            sync(true);
+            openStatusDecorPanel(owner);
+        };
+
+        box.addEventListener('click', async event => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target) return;
+            const action = target.closest('[data-sd]')?.dataset.sd;
+            if (!action || busy) return;
+            if (action === 'cancel') {
+                box.remove();
+                return;
+            }
+            if (action === 'statusbg') {
+                deps.openColorPicker({
+                    title: '状态底色',
+                    value: view.statusBg,
+                    onConfirm: async hex => {
+                        if (busy) return;
+                        busy = true;
+                        try {
+                            const before = savedState();
+                            const record = before || {};
+                            const nextColor = normalizeColor(hex, view.statusBg);
+                            statusStore()[key] = {
+                                ...record,
+                                stats: normalizeStats(record.stats),
+                                statusBg: nextColor,
+                            };
+                            const saved = await deps.saveSettingsConfirmed();
+                            if (!saved) {
+                                restoreRecord(before);
+                                deps.toast('保存失败，请重试');
+                                return;
+                            }
+                            reopen();
+                            deps.toast('已更新');
+                        } finally {
+                            busy = false;
+                        }
+                    },
+                });
+                return;
+            }
+            if (action === 'save') {
+                busy = true;
+                try {
+                    const before = savedState();
+                    const record = before || {};
+                    const inputs = Object.fromEntries([...box.querySelectorAll('[data-sd-num]')]
+                        .map(input => [input.dataset.sdNum, input.value]));
+                    const next = {
+                        ...record,
+                        stats: normalizeStats(inputs),
+                        statusBg: normalizeColor(record.statusBg, view.statusBg),
+                    };
+                    if (!next.cover) delete next.cover;
+                    statusStore()[key] = next;
+                    const saved = await deps.saveSettingsConfirmed();
+                    if (!saved) {
+                        restoreRecord(before);
+                        deps.toast('保存失败，请重试');
+                        return;
+                    }
+                    box.remove();
+                    sync(true);
+                    deps.toast('已保存');
+                } finally {
+                    busy = false;
+                }
+                return;
+            }
+            if (action === 'cover') {
+                busy = true;
+                try {
+                    const file = await deps.pickImageFile();
+                    if (!file) return;
+                    deps.toast('上传中…');
+                    const url = await deps.uploadImage(file);
+                    if (!url) return;
+                    const before = savedState();
+                    const record = before || {};
+                    const oldCover = record.cover || '';
+                    statusStore()[key] = {
+                        ...record,
+                        cover: url,
+                        stats: normalizeStats(record.stats),
+                        statusBg: normalizeColor(record.statusBg, view.statusBg),
+                    };
+                    const saved = await deps.saveSettingsConfirmed();
+                    if (!saved) {
+                        restoreRecord(before);
+                        if (url && url !== oldCover) deps.queueDeletedImages(url, { trusted: true });
+                        deps.toast('保存失败，请重试');
+                        return;
+                    }
+                    if (oldCover && oldCover !== url) deps.queueDeletedImages(oldCover);
+                    reopen();
+                    deps.toast('已更新');
+                } catch (error) {
+                    console.warn('[WB] 状态栏封面上传失败', error);
+                    deps.toast('封面上传失败，请重试');
+                } finally {
+                    busy = false;
+                }
+                return;
+            }
+            if (action === 'coverdel') {
+                busy = true;
+                try {
+                    const before = savedState();
+                    const oldCover = before?.cover || '';
+                    if (!oldCover) return;
+                    if (!(await deps.confirmSheet('确定删除状态栏封面？<br>删除后不可恢复。', '删除'))) return;
+                    const next = {
+                        ...before,
+                        stats: normalizeStats(before.stats),
+                        statusBg: normalizeColor(before.statusBg, view.statusBg),
+                    };
+                    delete next.cover;
+                    statusStore()[key] = next;
+                    const saved = await deps.saveSettingsConfirmed();
+                    if (!saved) {
+                        restoreRecord(before);
+                        deps.toast('保存失败，请重试');
+                        return;
+                    }
+                    deps.queueDeletedImages(oldCover);
+                    reopen();
+                    deps.toast('已删除');
+                } finally {
+                    busy = false;
+                }
+            }
+        });
     }
 
     function updateTail() {
@@ -312,7 +561,6 @@ export function initStatusBar(deps) {
         const sw = switches();
         const visible = isChat() && sw.tail;
         tailBtn.hidden = !visible;
-        document.body.classList.toggle('wb-status-tail-on', visible);
         if (!visible) return;
         tailBtn.classList.toggle('is-open', open);
         tailBtn.setAttribute('aria-expanded', String(open));
@@ -325,10 +573,12 @@ export function initStatusBar(deps) {
         if (!active) {
             if (root) root.hidden = true;
             if (tailBtn) tailBtn.hidden = true;
+            if (dock) dock.hidden = true;
             document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
             return;
         }
         const sw = switches();
+        if (dock) dock.hidden = !(open || sw.tail);
         if (root) root.hidden = !open;
         document.body.classList.toggle('wb-status-open', open);
         document.body.classList.toggle('wb-status-tail-on', sw.tail);
@@ -336,16 +586,20 @@ export function initStatusBar(deps) {
     }
 
     function sync(force = false) {
-        ensureDom();
         const sw = switches();
         const active = isChat() && (sw.top || sw.tail);
         if (!active) {
             open = false;
+            savedScrollTop = null;
             current = null;
             lastKey = '';
-            applyVisibility();
+            if (root) root.hidden = true;
+            if (tailBtn) tailBtn.hidden = true;
+            if (dock) dock.hidden = true;
+            document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
             return;
         }
+        ensureDom();
         if (!isChat() && open) open = false;
         const snap = buildSnapshot();
         const key = JSON.stringify(snap);
@@ -372,24 +626,37 @@ export function initStatusBar(deps) {
         if (open) return true;
         sync();
         if (!current) return false;
+        const chat = document.getElementById('chat');
+        savedScrollTop = chat ? chat.scrollTop : null;
         open = true;
         deps.onOpen?.();
         ensureDom();
         renderHome();
-        if (root) {
-            root.hidden = false;
-            root.scrollTop = 0;
-        }
         applyVisibility();
+        requestAnimationFrame(() => {
+            if (!open || !root || root.hidden) return;
+            const chatEl = document.getElementById('chat');
+            if (!chatEl) return;
+            const bar = document.getElementById('wb-chatbar');
+            const barH = bar ? bar.getBoundingClientRect().height : 0;
+            const top = chatEl.scrollTop + root.getBoundingClientRect().top - chatEl.getBoundingClientRect().top - barH - 6;
+            chatEl.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        });
         return true;
     }
 
     function closeHome() {
         if (!open) return false;
         open = false;
-        if (root) root.hidden = true;
-        document.body.classList.remove('wb-status-open');
-        updateTail();
+        applyVisibility();
+        const restore = savedScrollTop;
+        savedScrollTop = null;
+        const chat = document.getElementById('chat');
+        if (chat && restore != null) {
+            requestAnimationFrame(() => {
+                if (!open) chat.scrollTo({ top: restore, behavior: 'auto' });
+            });
+        }
         return true;
     }
 
@@ -418,6 +685,7 @@ export function initStatusBar(deps) {
             if (types.CHAT_CHANGED) {
                 source.on(types.CHAT_CHANGED, () => {
                     open = false;
+                    savedScrollTop = null;
                     if (root) root.hidden = true;
                     document.body.classList.remove('wb-status-open');
                     schedule(180);

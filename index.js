@@ -8182,7 +8182,13 @@ function start() {
         verifyBadge,
         vipBadge,
         charDeco,
-        openCharDecor,
+        openColorPicker,
+        pickImageFile,
+        uploadImage,
+        confirmSheet,
+        queueDeletedImages,
+        saveSettingsConfirmed,
+        toast,
         defaultSource: DEFAULT_SOURCE,
         onOpen: () => {
             closeComposer();

@@ -324,12 +324,34 @@
         padding: 12px;
     }
 
-    /* 首页卡片背景（卡片装饰里设的 bg）：跟聊天楼层一样的蒙版 */
+    /* 首页卡片背景（卡片装饰里设的 bg）：固定高度顶部图 + 下缘渐隐，长卡片不把图撑大 */
     body.wb #wb-app .wb-card.has-card-bg {
-        background-image: linear-gradient(rgba(255, 255, 255, .55), rgba(255, 255, 255, .55)), var(--wb-card-bg) !important;
-        background-size: cover !important;
-        background-position: center !important;
-        background-repeat: no-repeat !important;
+        position: relative;
+        isolation: isolate;
+        background-color: #fff !important;
+        background-image: none !important;
+    }
+
+    body.wb #wb-app .wb-card.has-card-bg::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 0;
+        height: min(240px, 100%);
+        pointer-events: none;
+        background-image: linear-gradient(rgba(255, 255, 255, .55), rgba(255, 255, 255, .55)), var(--wb-card-bg);
+        background-size: cover;
+        background-position: center top;
+        background-repeat: no-repeat;
+        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
+        mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
+    }
+
+    body.wb #wb-app .wb-card.has-card-bg > * {
+        position: relative;
+        z-index: 1;
     }
 
     /* 首页卡片正文前的 #对话名：蓝色，方便区分同一角色的多条对话 */
@@ -1280,13 +1302,34 @@
         box-sizing: border-box;
     }
 
-    /* 单张楼层的卡片背景（长按头像 → 装饰卡片 → 卡片背景） */
+    /* 单张楼层的卡片背景（长按头像 → 装饰卡片 → 卡片背景）：
+       固定高度顶部图 + 下缘渐隐，聊天再长也不会把背景图越撑越大 */
     body.wb-chat #chat .mes.has-card-bg {
+        isolation: isolate;
         background-color: #fff !important;
-        background-image: linear-gradient(rgba(255, 255, 255, .55), rgba(255, 255, 255, .55)), var(--wb-card-bg) !important;
-        background-size: cover !important;
-        background-position: center !important;
-        background-repeat: no-repeat !important;
+        background-image: none !important;
+    }
+
+    body.wb-chat #chat .mes.has-card-bg::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 0;
+        height: min(240px, 100%);
+        pointer-events: none;
+        background-image: linear-gradient(rgba(255, 255, 255, .55), rgba(255, 255, 255, .55)), var(--wb-card-bg);
+        background-size: cover;
+        background-position: center top;
+        background-repeat: no-repeat;
+        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
+        mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
+    }
+
+    body.wb-chat #chat .mes.has-card-bg > .mes_block {
+        position: relative;
+        z-index: 1;
     }
 
     body.wb-chat #chat .mes .mesAvatarWrapper,
@@ -6809,19 +6852,29 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         font-weight: 500;
     }
 
-    /* 展开后的状态主页：挂在 #sheld 里，顶栏（胶囊）始终留在上面可点收起 */
+    /* 尾部状态坞：跟着 #chat 一起滚动，挂在聊天最后一条消息后面 */
+    body.wb #wb-status-dock {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        background: transparent;
+    }
+
+    body.wb #wb-status-dock[hidden] {
+        display: none !important;
+    }
+
     body.wb #wb-status-home {
-        position: absolute;
-        top: 44px;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 2147483000;
+        position: relative;
         display: block;
-        overflow-x: hidden;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
-        overscroll-behavior: contain;
+        flex: 0 0 auto;
+        width: 100%;
+        margin: 8px 0 0;
         background: #fff;
         color: #1f1f1f;
         font-family: var(--wb-font, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif);
@@ -6851,34 +6904,6 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         object-fit: cover;
     }
 
-    body.wb #wb-status-home .wb-st-back {
-        position: absolute;
-        top: 12px;
-        left: 12px;
-        z-index: 2;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 34px;
-        height: 34px;
-        padding: 0 0 2px;
-        border: 0;
-        border-radius: 50%;
-        background: rgba(255, 255, 255, .9);
-        box-shadow: 0 1px 5px rgba(0, 0, 0, .12);
-        color: #1f1f1f;
-        font-family: Arial, sans-serif;
-        font-size: 27px;
-        font-weight: 400;
-        line-height: 1;
-        -webkit-tap-highlight-color: transparent;
-    }
-
-    body.wb #wb-status-home .wb-st-back:active {
-        background: #fff;
-        color: var(--wb-orange, #ff8200);
-    }
-
     body.wb #wb-status-home .wb-st-sheet {
         position: relative;
         z-index: 1;
@@ -6886,10 +6911,6 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         padding-bottom: 24px;
         border-radius: 18px 18px 0 0;
         background: #fff;
-    }
-
-    body.wb.wb-status-tail-on #wb-status-home .wb-st-sheet {
-        padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px));
     }
 
     body.wb #wb-status-home .wb-st-head {
@@ -7023,6 +7044,9 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     body.wb #wb-status-home .wb-st-head-info {
         flex: 1 1 auto;
         min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
         padding-top: 18px;
     }
 
@@ -7049,28 +7073,23 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     body.wb #wb-status-home .wb-st-status-pill {
         display: inline-flex;
         align-items: center;
+        align-self: flex-start;
         gap: 4px;
         max-width: 100%;
         height: 24px;
         margin-top: 8px;
         padding: 0 10px;
         border-radius: 12px;
-        background: #f2f2f2;
-        color: #6b6b6b;
         font-size: 12px;
         line-height: 24px;
         overflow: hidden;
     }
 
-    body.wb #wb-status-home .wb-st-status-pill svg {
+    body.wb #wb-status-home .wb-st-status-emoji {
         flex: 0 0 auto;
-        width: 14px;
-        height: 14px;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.7;
-        stroke-linecap: round;
-        stroke-linejoin: round;
+        font-size: 13px;
+        line-height: 1;
+        font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
     }
 
     body.wb #wb-status-home .wb-st-status-text {
@@ -7349,33 +7368,43 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         stroke: none;
     }
 
-    /* 尾部折叠入口：纯文字，按下/展开变色 */
+    /* 装饰状态栏面板里的状态底色选色块 */
+    body.wb #wb-decor .wb-st-color-btn {
+        flex: 0 0 auto;
+        width: 44px;
+        height: 34px;
+        padding: 0;
+        border: 1px solid #e5e5e5;
+        border-radius: 8px;
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 聊天尾部的折叠入口：纯文字，跟着聊天内容滚；收起态 / 展开态只换文案和颜色 */
     body.wb #wb-status-tail {
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: calc(56px + env(safe-area-inset-bottom, 0px));
-        z-index: 2147483003;
+        flex: 0 0 auto;
         display: flex;
         align-items: center;
         justify-content: center;
         width: 100%;
-        height: 28px;
-        padding: 0 12px;
+        min-height: 38px;
+        margin: 0;
+        padding: 6px 12px 8px;
         border: 0;
         background: transparent;
         color: #9a9a9a;
         font-family: inherit;
         font-size: 13px;
-        line-height: 1;
+        line-height: 1.2;
         letter-spacing: .2px;
         white-space: nowrap;
+        -webkit-appearance: none;
+        appearance: none;
         -webkit-tap-highlight-color: transparent;
         touch-action: manipulation;
     }
 
-    body.wb #wb-status-tail[hidden],
-    body.wb.wb-composer-open #wb-status-tail:not(.is-open) {
+    body.wb #wb-status-tail[hidden] {
         display: none !important;
     }
 
@@ -7384,27 +7413,7 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     }
 
     body.wb #wb-status-tail.is-open {
-        bottom: 0;
-        height: calc(42px + env(safe-area-inset-bottom, 0px));
-        padding-bottom: env(safe-area-inset-bottom, 0px);
-        background: #fff;
         color: var(--wb-orange, #ff8200);
         font-weight: 500;
-    }
-
-    /* 尾部入口开着时给聊天列表底部多留一行位置，最后一条消息不会被文字盖住 */
-    body.wb.wb-chat.wb-status-tail-on:not(.wb-status-open) #chat {
-        padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;
-    }
-
-    /* 状态主页打开时：只留顶栏胶囊那一行，藏掉聊天页的统计/标签栏与底部输入区 */
-    body.wb.wb-status-open #wb-chatbar .wb-chat-stats,
-    body.wb.wb-status-open #wb-chatbar .wb-tabbar {
-        display: none !important;
-    }
-
-    body.wb.wb-status-open #wb-inputbar,
-    body.wb.wb-status-open #send_form {
-        display: none !important;
     }
 }
