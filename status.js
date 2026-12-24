@@ -250,6 +250,7 @@ export function initStatusBar(deps) {
         const stats = statusDeco.stats;
         const statusBg = statusDeco.statusBg;
         const statusFg = readableTextColor(statusBg);
+        const showExit = Boolean(card.switches?.tail);
         const statusList = data?.status || [];
         const statusText = statusList.length ? statusList.join(' · ') : '暂无状态';
         const mindText = data?.mind || '暂无心理';
@@ -321,7 +322,8 @@ export function initStatusBar(deps) {
                         ${act(icons.like, '赞', stats.likes)}
                     </div>
                 </article>
-            </div>`;
+            </div>
+            ${showExit ? '<button type="button" class="wb-st-tail wb-st-overlay-exit is-open" data-st="close">点击退出主页 ▾</button>' : ''}`;
     }
 
     function openStatusDecorPanel(owner) {

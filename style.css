@@ -7426,6 +7426,13 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         font-weight: 500;
     }
 
+    /* 浮层内容末尾保留聊天尾部那行退出文字（跟着主页内容滚，不是底部固定条） */
+    body.wb .wb-st-overlay > .wb-st-tail {
+        min-height: 42px;
+        padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+        background: #fff;
+    }
+
     /* 有状态的旧楼头像可点开浮层；浮层里再点同一个大头像收起 */
     body.wb-chat #chat .wb-avatar[data-wb-status-avatar="1"] {
         cursor: pointer;
