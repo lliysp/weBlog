@@ -102,12 +102,15 @@ export function initStatusBar(deps) {
     const ctx = deps.getContext;
     const esc = deps.esc;
     const icons = deps.icons || {};
-    const cards = new Map(); // mesid → 这一楼自己的状态卡（收起的文字入口 + 展开的完整主页）
+    const entriesByKey = new Map(); // 当前聊天里已渲染、且带有效 <wb-status> 的 AI 楼
+    let latestKey = null; // 只认最后一条 AI 楼：它没写状态块就不给末尾入口
+    let overlay = null;
     let openKey = null;
-    let latestKey = null;
-    let openScroll = null;
+    let openSnap = null;
+    let tailBtn = null;
     let timer = 0;
     let formatterHooked = false;
+    let avatarEventsBound = false;
 
     function statusStore() {
         const c = ctx();
@@ -237,7 +240,8 @@ export function initStatusBar(deps) {
         const frame = deps.frameHtml(deco);
         const verify = deps.verifyBadge(deco.verify || '');
         const cls = `wb-st-avatar${small ? ' is-sm' : ''}${deco.frame ? ' has-frame' : ''}`;
-        return `<span class="${cls}"><span class="wb-st-avatar-ph">${initial}</span>${url ? `<img src="${esc(url)}" alt="" onerror="this.remove()">` : ''}${frame}${verify}</span>`;
+        const closeAttrs = small ? '' : ' data-st="close" role="button" tabindex="0" aria-label="关闭状态主页"';
+        return `<span class="${cls}"${closeAttrs}><span class="wb-st-avatar-ph">${initial}</span>${url ? `<img src="${esc(url)}" alt="" onerror="this.remove()">` : ''}${frame}${verify}</span>`;
     }
 
     function renderHome(card) {
@@ -507,144 +511,243 @@ export function initStatusBar(deps) {
         });
     }
 
-    /** 一楼一张卡：每张都挂在对应 .mes 后面，收起的文字入口也是这一楼自己的 */
-    function createCard(key) {
-        const dock = document.createElement('div');
-        dock.className = 'wb-st-dock';
-        dock.dataset.wbStatusFor = key;
-        const root = document.createElement('section');
-        root.className = 'wb-st-home';
-        root.hidden = true;
-        root.setAttribute('aria-label', '角色状态主页');
-        const tailBtn = document.createElement('button');
+    function renderedMessages() {
+        const chat = document.getElementById('chat');
+        const rendered = new Map();
+        if (!chat) return rendered;
+        for (const el of chat.children) {
+            if (!(el instanceof Element) || !el.classList.contains('mes')) continue;
+            const id = el.getAttribute('mesid');
+            if (id !== null) rendered.set(String(id), el);
+        }
+        return rendered;
+    }
+
+    function latestAiKey() {
+        const c = ctx();
+        const chat = Array.isArray(c.chat) ? c.chat : [];
+        for (let i = chat.length - 1; i >= 0; i -= 1) {
+            const message = chat[i];
+            if (!message || message.is_user || message.is_system) continue;
+            if (message.extra?.type === 'comment') continue;
+            return String(i);
+        }
+        return null;
+    }
+
+    function ensureOverlay() {
+        if (!overlay) {
+            overlay = document.createElement('section');
+            overlay.id = 'wb-status-overlay';
+            overlay.className = 'wb-st-home wb-st-overlay';
+            overlay.hidden = true;
+            overlay.setAttribute('aria-label', '角色状态主页');
+            overlay.addEventListener('click', event => {
+                const target = event.target instanceof Element ? event.target : null;
+                if (!target) return;
+                if (target.closest('[data-st="close"]')) {
+                    closeOverlay();
+                    return;
+                }
+                if (target.closest('[data-st="decor"]')) {
+                    const owner = openSnap?.owner;
+                    if (owner?.decoKey) openStatusDecorPanel(owner);
+                }
+            });
+            overlay.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                const target = event.target instanceof Element ? event.target : null;
+                if (target?.closest('[data-st="close"]')) {
+                    event.preventDefault();
+                    closeOverlay();
+                }
+            });
+        }
+        const host = document.getElementById('sheld') || document.body;
+        if (host && overlay.parentElement !== host) host.appendChild(overlay);
+    }
+
+    function ensureTailBtn() {
+        if (tailBtn) return tailBtn;
+        tailBtn = document.createElement('button');
         tailBtn.type = 'button';
         tailBtn.className = 'wb-st-tail';
         tailBtn.hidden = true;
-        const card = {
-            key,
-            mesid: Number(key),
-            dock,
-            root,
-            tailBtn,
-            owner: null,
-            data: null,
-            deco: null,
-            statusDeco: null,
-            snapKey: '',
-        };
-        root.addEventListener('click', event => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (!target) return;
-            if (target.closest('[data-st="decor"]') && card.owner?.decoKey) openStatusDecorPanel(card.owner);
-        });
-        tailBtn.addEventListener('click', () => toggleCard(key, 'tail'));
-        dock.append(root, tailBtn);
-        return card;
+        tailBtn.textContent = '点击进入主页 ▸';
+        tailBtn.addEventListener('click', () => toggleFromTail());
+        return tailBtn;
     }
 
-    function attachCard(card, mesEl) {
-        if (!mesEl?.parentElement) return;
-        if (card.dock.parentElement !== mesEl.parentElement || card.dock.previousElementSibling !== mesEl) {
-            mesEl.insertAdjacentElement('afterend', card.dock);
+    function updateTailChrome() {
+        if (!tailBtn) return;
+        const isOpenThis = Boolean(openKey && latestKey && openKey === latestKey);
+        tailBtn.classList.toggle('is-open', isOpenThis);
+        tailBtn.setAttribute('aria-expanded', String(isOpenThis));
+        const label = isOpenThis ? '点击退出主页 ▾' : '点击进入主页 ▸';
+        if (tailBtn.textContent !== label) tailBtn.textContent = label;
+    }
+
+    function markAvatars(entries, rendered, enabled) {
+        const valid = new Set(enabled ? entries.map(entry => entry.key) : []);
+        for (const [key, mesEl] of rendered) {
+            const avatar = mesEl.querySelector('.wb-avatar');
+            if (!avatar) continue;
+            const should = valid.has(key);
+            if (should) {
+                if (avatar.dataset.wbStatusAvatar !== '1') {
+                    avatar.dataset.wbStatusAvatar = '1';
+                    avatar.setAttribute('role', 'button');
+                    avatar.setAttribute('tabindex', '0');
+                    avatar.setAttribute('aria-label', '查看这一楼的状态主页');
+                }
+            } else if (avatar.dataset.wbStatusAvatar === '1') {
+                delete avatar.dataset.wbStatusAvatar;
+                avatar.removeAttribute('role');
+                avatar.removeAttribute('tabindex');
+                avatar.removeAttribute('aria-label');
+            }
         }
     }
 
-    function updateCardVisibility(card) {
-        const sw = switches();
-        const tailVisible = isChat() && sw.tail;
-        const isOpen = openKey === card.key;
-        setHidden(card.root, !isOpen);
-        setHidden(card.tailBtn, !tailVisible);
-        setHidden(card.dock, !isOpen && !tailVisible);
-        if (!tailVisible) return;
-        card.tailBtn.classList.toggle('is-open', isOpen);
-        card.tailBtn.setAttribute('aria-expanded', String(isOpen));
-        const label = isOpen ? '点击退出主页 ▾' : '点击进入主页 ▸';
-        if (card.tailBtn.textContent !== label) card.tailBtn.textContent = label;
-    }
-
-    function restoreScrollIfClosed() {
-        const restore = openScroll;
-        openScroll = null;
-        if (restore == null) return;
-        const chatEl = document.getElementById('chat');
-        if (!chatEl) return;
-        requestAnimationFrame(() => {
-            if (openKey) return;
-            chatEl.scrollTo({ top: restore, behavior: 'auto' });
-        });
-    }
-
-    function removeAllCards() {
-        for (const card of cards.values()) card.dock.remove();
-        cards.clear();
+    function closeOverlay() {
+        if (!openKey && (!overlay || overlay.hidden)) return false;
         openKey = null;
-        openScroll = null;
-        latestKey = null;
-        document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
+        openSnap = null;
+        if (overlay) overlay.hidden = true;
+        document.body.classList.remove('wb-status-open');
+        updateTailChrome();
+        return true;
+    }
+
+    function openOverlay(key, fresh = false) {
+        if (!fresh) sync();
+        const targetKey = String(key);
+        const entry = entriesByKey.get(targetKey);
+        if (!isChat() || !entry) return false;
+        ensureOverlay();
+        const snap = snapshotFor(entry);
+        const snapKey = JSON.stringify(snap);
+        openKey = targetKey;
+        openSnap = { ...snap, snapKey, root: overlay };
+        renderHome(openSnap);
+        overlay.hidden = false;
+        document.body.classList.add('wb-status-open');
+        deps.onOpen?.();
+        overlay.scrollTop = 0;
+        updateTailChrome();
+        return true;
+    }
+
+    function toggleFromTail() {
+        if (!isChat() || !switches().tail) return false;
+        sync();
+        if (!latestKey || !entriesByKey.has(latestKey)) return false;
+        return openKey === latestKey ? closeOverlay() : openOverlay(latestKey, true);
+    }
+
+    function toggleFromAvatar(mesid) {
+        if (!isChat()) return false;
+        const sw = switches();
+        if (!sw.top && !sw.tail) return false;
+        sync();
+        const key = String(mesid);
+        if (!entriesByKey.has(key)) return false;
+        return openKey === key ? closeOverlay() : openOverlay(key, true);
+    }
+
+    function toggleFromCapsule() {
+        if (!isChat()) return false;
+        if (!openKey && !switches().top) return false;
+        sync();
+        if (openKey) {
+            closeOverlay();
+            return true;
+        }
+        if (!switches().top) return false;
+        if (!latestKey || !entriesByKey.has(latestKey)) return false;
+        return openOverlay(latestKey, true);
+    }
+
+    function closeHome() {
+        return closeOverlay();
+    }
+
+    function bindAvatarEvents() {
+        if (avatarEventsBound) return;
+        avatarEventsBound = true;
+        const activate = event => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target) return false;
+            const avatar = target.closest('.wb-avatar[data-wb-status-avatar="1"]');
+            if (!avatar || avatar.closest('#wb-status-overlay')) return false;
+            const mes = avatar.closest('.mes');
+            const mesid = mes?.getAttribute('mesid');
+            if (mesid == null || !Number.isFinite(Number(mesid))) return false;
+            if (!toggleFromAvatar(Number(mesid))) return false;
+            event.preventDefault();
+            return true;
+        };
+        document.addEventListener('click', event => {
+            if (activate(event)) event.stopPropagation();
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target?.matches('.wb-avatar[data-wb-status-avatar="1"]')) return;
+            if (activate(event)) event.stopPropagation();
+        });
     }
 
     function sync(force = false) {
         const sw = switches();
         const active = isChat() && (sw.top || sw.tail);
-        if (!active) {
-            removeAllCards();
-            return;
+        const rendered = renderedMessages();
+        const entries = active ? statusEntries().filter(entry => rendered.has(entry.key)) : [];
+        entriesByKey.clear();
+        for (const entry of entries) entriesByKey.set(entry.key, entry);
+        latestKey = null;
+        if (active) {
+            const aiKey = latestAiKey();
+            if (aiKey && entriesByKey.has(aiKey)) latestKey = aiKey;
         }
-        const chat = document.getElementById('chat');
-        const rendered = new Map();
-        if (chat) {
-            for (const el of chat.children) {
-                if (!(el instanceof Element) || !el.classList.contains('mes')) continue;
-                const id = el.getAttribute('mesid');
-                if (id !== null) rendered.set(String(id), el);
+        markAvatars(entries, rendered, active);
+
+        const showTail = Boolean(active && sw.tail && latestKey && entriesByKey.has(latestKey));
+        if (showTail) {
+            const btn = ensureTailBtn();
+            const mesEl = rendered.get(latestKey);
+            if (mesEl && (btn.parentElement !== mesEl.parentElement || btn.previousElementSibling !== mesEl)) {
+                mesEl.insertAdjacentElement('afterend', btn);
+            }
+            setHidden(btn, false);
+            updateTailChrome();
+        } else if (tailBtn) {
+            setHidden(tailBtn, true);
+            tailBtn.classList.remove('is-open');
+            tailBtn.setAttribute('aria-expanded', 'false');
+        }
+        document.body.classList.toggle('wb-status-tail-on', showTail);
+
+        if (openKey) {
+            const entry = entriesByKey.get(openKey);
+            if (!active || !entry) {
+                closeOverlay();
+            } else {
+                const snap = snapshotFor(entry);
+                const snapKey = JSON.stringify(snap);
+                if (force || !openSnap || openSnap.snapKey !== snapKey) {
+                    openSnap = { ...snap, snapKey, root: overlay };
+                    if (overlay) {
+                        ensureOverlay();
+                        renderHome(openSnap);
+                    }
+                }
             }
         }
-        // 只处理当前聊天里已经渲染出来的楼层；每楼只解析自己的 <wb-status>，旧卡不会被新回复覆盖
-        const entries = statusEntries().filter(entry => rendered.has(entry.key));
-        const desired = new Map(entries.map(entry => [entry.key, entry]));
-        latestKey = entries.length ? entries[entries.length - 1].key : null;
-        const wanted = new Set(desired.keys());
-        if (!sw.tail) {
-            wanted.clear();
-            if (latestKey && sw.top) wanted.add(latestKey);
+        if (!openKey) {
+            if (overlay) overlay.hidden = true;
+            document.body.classList.remove('wb-status-open');
         }
-        if (openKey && !wanted.has(openKey)) {
-            const oldCard = cards.get(openKey);
-            openKey = null;
-            openScroll = null;
-            if (oldCard) setHidden(oldCard.root, true);
-        }
-        for (const [key, card] of [...cards]) {
-            if (wanted.has(key)) continue;
-            card.dock.remove();
-            cards.delete(key);
-        }
-        for (const key of wanted) {
-            const entry = desired.get(key);
-            if (!entry) continue;
-            const snap = snapshotFor(entry);
-            const snapKey = JSON.stringify(snap);
-            let card = cards.get(key);
-            if (!card) {
-                card = createCard(key);
-                cards.set(key, card);
-            }
-            attachCard(card, rendered.get(key));
-            const isOpen = openKey === key;
-            if (force || card.snapKey !== snapKey) {
-                card.mesid = snap.mesid;
-                card.owner = snap.owner;
-                card.data = snap.data;
-                card.deco = snap.deco;
-                card.statusDeco = snap.statusDeco;
-                card.snapKey = snapKey;
-                if (isOpen) renderHome(card);
-            }
-            updateCardVisibility(card);
-        }
-        document.body.classList.toggle('wb-status-open', Boolean(openKey));
-        document.body.classList.toggle('wb-status-tail-on', sw.tail);
     }
 
     function schedule(delay = 140) {
@@ -655,71 +758,9 @@ export function initStatusBar(deps) {
         }, delay);
     }
 
-    function scrollToCard(card) {
-        requestAnimationFrame(() => {
-            if (openKey !== card.key || !card.root.isConnected || card.root.hidden) return;
-            const chatEl = document.getElementById('chat');
-            if (!chatEl) return;
-            const bar = document.getElementById('wb-chatbar');
-            const barH = bar ? bar.getBoundingClientRect().height : 0;
-            const top = chatEl.scrollTop + card.root.getBoundingClientRect().top - chatEl.getBoundingClientRect().top - barH - 6;
-            chatEl.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-        });
-    }
-
-    function openCard(key) {
-        const targetKey = String(key);
-        const card = cards.get(targetKey);
-        if (!card) return false;
-        if (openKey === targetKey) return true;
-        const prev = openKey ? cards.get(openKey) : null;
-        if (!openKey) {
-            const chatEl = document.getElementById('chat');
-            openScroll = chatEl ? chatEl.scrollTop : null;
-        }
-        if (prev) updateCardVisibility(prev);
-        openKey = targetKey;
-        deps.onOpen?.();
-        renderHome(card);
-        updateCardVisibility(card);
-        document.body.classList.add('wb-status-open');
-        scrollToCard(card);
-        return true;
-    }
-
-    function closeCard(key = openKey) {
-        const targetKey = key != null ? String(key) : openKey;
-        if (!openKey || targetKey !== openKey) return false;
-        const card = cards.get(openKey);
-        openKey = null;
-        if (card) updateCardVisibility(card);
-        document.body.classList.remove('wb-status-open');
-        restoreScrollIfClosed();
-        return true;
-    }
-
-    function toggleCard(key, via = 'tail') {
-        if (!isChat()) return false;
-        const sw = switches();
-        if (via === 'capsule' && !sw.top) return false;
-        if (via === 'tail' && !sw.tail) return false;
-        const targetKey = String(key);
-        if (!cards.has(targetKey)) return false;
-        return openKey === targetKey ? closeCard(targetKey) : openCard(targetKey);
-    }
-
-    function toggleFromCapsule() {
-        if (!isChat() || !switches().top) return false;
-        sync();
-        if (!latestKey || !cards.has(latestKey)) return false;
-        return toggleCard(latestKey, 'capsule');
-    }
-
-    function closeHome() {
-        return openKey != null ? closeCard(openKey) : false;
-    }
-
     installDisplayHook();
+    bindAvatarEvents();
+    ensureOverlay();
 
     try {
         const c = ctx();
@@ -732,7 +773,14 @@ export function initStatusBar(deps) {
             }
             if (types.CHAT_CHANGED) {
                 source.on(types.CHAT_CHANGED, () => {
-                    removeAllCards();
+                    closeOverlay();
+                    entriesByKey.clear();
+                    latestKey = null;
+                    if (tailBtn) {
+                        setHidden(tailBtn, true);
+                        tailBtn.remove();
+                    }
+                    document.body.classList.remove('wb-status-tail-on');
                     schedule(180);
                 });
             }
@@ -753,6 +801,7 @@ export function initStatusBar(deps) {
         refresh: () => sync(true),
         closeHome,
         toggleFromCapsule,
+        toggleFromAvatar,
         schedule,
         isOpen: () => openKey != null,
     };

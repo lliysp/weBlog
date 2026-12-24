@@ -6852,35 +6852,40 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         font-weight: 500;
     }
 
-    /* 每楼自己的状态坞：直接插在对应 .mes 后面，收起只剩一行文字，展开是那一楼的状态主页 */
-    body.wb .wb-st-dock {
-        flex: 0 0 auto;
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        width: 100%;
-        min-width: 0;
-        margin: 0;
-        padding: 0;
-        background: transparent;
-    }
-
-    body.wb .wb-st-dock[hidden] {
-        display: none !important;
-    }
-
     body.wb .wb-st-home {
         position: relative;
         display: block;
-        flex: 0 0 auto;
         width: 100%;
-        margin: 8px 0 0;
+        margin: 0;
         background: #fff;
         color: #1f1f1f;
         font-family: var(--wb-font, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif);
     }
 
     body.wb .wb-st-home[hidden] {
+        display: none !important;
+    }
+
+    /* 状态主页浮层：盖在聊天上、从顶栏胶囊下方开始；靠点大头像或再点胶囊收起，不放常驻关闭按钮 */
+    body.wb .wb-st-overlay {
+        position: absolute;
+        top: 44px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 2147483000;
+        display: block;
+        width: auto;
+        height: auto;
+        margin: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        background: #fff;
+    }
+
+    body.wb .wb-st-overlay[hidden] {
         display: none !important;
     }
 
@@ -7419,5 +7424,30 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     body.wb .wb-st-tail.is-open {
         color: var(--wb-orange, #ff8200);
         font-weight: 500;
+    }
+
+    /* 有状态的旧楼头像可点开浮层；浮层里再点同一个大头像收起 */
+    body.wb-chat #chat .wb-avatar[data-wb-status-avatar="1"] {
+        cursor: pointer;
+    }
+
+    body.wb-chat #chat .wb-avatar[data-wb-status-avatar="1"]:active {
+        opacity: .82;
+    }
+
+    body.wb .wb-st-home .wb-st-avatar[data-st="close"] {
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 浮层打开时只保留顶栏胶囊这一行，遮掉聊天统计/标签栏与底部输入区 */
+    body.wb.wb-status-open #wb-chatbar .wb-chat-stats,
+    body.wb.wb-status-open #wb-chatbar .wb-tabbar {
+        display: none !important;
+    }
+
+    body.wb.wb-status-open #wb-inputbar,
+    body.wb.wb-status-open #send_form {
+        display: none !important;
     }
 }
