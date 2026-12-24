@@ -102,13 +102,10 @@ export function initStatusBar(deps) {
     const ctx = deps.getContext;
     const esc = deps.esc;
     const icons = deps.icons || {};
-    let dock = null;
-    let root = null;
-    let tailBtn = null;
-    let open = false;
-    let savedScrollTop = null;
-    let current = null;
-    let lastKey = '';
+    const cards = new Map(); // mesid → 这一楼自己的状态卡（收起的文字入口 + 展开的完整主页）
+    let openKey = null;
+    let latestKey = null;
+    let openScroll = null;
     let timer = 0;
     let formatterHooked = false;
 
@@ -154,11 +151,6 @@ export function initStatusBar(deps) {
         return { top: value.top === true, tail: value.tail === true };
     }
 
-    function statusActive() {
-        const sw = switches();
-        return isChat() && (sw.top || sw.tail);
-    }
-
     function installDisplayHook() {
         if (formatterHooked) return;
         const formatter = ctx()?.messageFormatter;
@@ -178,31 +170,26 @@ export function initStatusBar(deps) {
         }
     }
 
-    function locateStatus() {
+    function statusEntries() {
         const c = ctx();
         const chat = Array.isArray(c.chat) ? c.chat : [];
-        let latestAi = null;
-        let latestAiIndex = -1;
-        for (let i = chat.length - 1; i >= 0; i -= 1) {
+        const entries = [];
+        for (let i = 0; i < chat.length; i += 1) {
             const message = chat[i];
             if (!message || message.is_user || message.is_system) continue;
-            if (!latestAi) {
-                latestAi = message;
-                latestAiIndex = i;
-            }
+            if (message.extra?.type === 'comment') continue;
             const raw = String(message.mes || '');
             if (!raw.includes('<wb-status')) continue;
             const parsed = parseStatusFromText(raw);
-            if (parsed) return { data: parsed, message, index: i, latestAi };
+            if (parsed) entries.push({ mesid: i, key: String(i), message, data: parsed });
         }
-        return { data: null, message: latestAi, index: latestAiIndex, latestAi };
+        return entries;
     }
 
-    function ownerFor(located) {
+    function ownerFor(message) {
         const c = ctx();
         const characters = Array.isArray(c.characters) ? c.characters : [];
         const currentChar = c.characterId >= 0 ? characters[c.characterId] : null;
-        const message = located.message;
         let avatar = message?.original_avatar ? String(message.original_avatar) : '';
         if (!avatar && currentChar?.avatar) avatar = String(currentChar.avatar);
         let char = avatar ? characters.find(item => item?.avatar === avatar) : null;
@@ -226,58 +213,17 @@ export function initStatusBar(deps) {
         };
     }
 
-    function buildSnapshot() {
-        const located = locateStatus();
-        const owner = ownerFor(located);
+    function snapshotFor(entry) {
+        const owner = ownerFor(entry.message);
         return {
-            data: located.data,
+            mesid: entry.mesid,
+            key: entry.key,
+            data: entry.data,
             owner,
             deco: decorateFor(owner.decoKey),
             statusDeco: statusDecorFor(owner.decoKey),
             switches: switches(),
         };
-    }
-
-    function ensureDom() {
-        const chat = document.getElementById('chat');
-        if (!dock) {
-            dock = document.createElement('div');
-            dock.id = 'wb-status-dock';
-            dock.className = 'wb-st-dock';
-            dock.hidden = true;
-        }
-        if (!root) {
-            root = document.createElement('section');
-            root.id = 'wb-status-home';
-            root.className = 'wb-st-home';
-            root.hidden = true;
-            root.setAttribute('aria-label', '角色状态主页');
-            root.addEventListener('click', event => {
-                const target = event.target instanceof Element ? event.target : null;
-                if (!target) return;
-                if (target.closest('[data-st="decor"]')) {
-                    const owner = current?.owner;
-                    if (owner?.decoKey) openStatusDecorPanel(owner);
-                }
-            });
-        }
-        if (!tailBtn) {
-            tailBtn = document.createElement('button');
-            tailBtn.type = 'button';
-            tailBtn.id = 'wb-status-tail';
-            tailBtn.className = 'wb-st-tail';
-            tailBtn.hidden = true;
-            tailBtn.addEventListener('click', () => toggleFromTail());
-        }
-        if (root.parentElement !== dock) dock.appendChild(root);
-        if (tailBtn.parentElement !== dock) dock.appendChild(tailBtn);
-        if (chat) {
-            // 只保证挂在 #chat 里，不再跟着每条新消息搬 DOM——视觉上靠 CSS order:999 排在最后，
-            // 否则发送消息后把状态坞从新楼层前面挪到后面，会看到聊天内容“一跳一跳”。
-            if (dock.parentElement !== chat) chat.appendChild(dock);
-        } else if (dock.parentElement !== document.body) {
-            document.body.appendChild(dock);
-        }
     }
 
     function setHidden(el, hidden) {
@@ -294,9 +240,9 @@ export function initStatusBar(deps) {
         return `<span class="${cls}"><span class="wb-st-avatar-ph">${initial}</span>${url ? `<img src="${esc(url)}" alt="" onerror="this.remove()">` : ''}${frame}${verify}</span>`;
     }
 
-    function renderHome() {
-        if (!root || !current) return;
-        const { data, owner, deco, statusDeco } = current;
+    function renderHome(card) {
+        if (!card?.root) return;
+        const { data, owner, deco, statusDeco } = card;
         const stats = statusDeco.stats;
         const statusBg = statusDeco.statusBg;
         const statusFg = readableTextColor(statusBg);
@@ -314,11 +260,11 @@ export function initStatusBar(deps) {
         const act = (icon, label, count) => `<span class="wb-st-act">${icon || ''}<span>${label} ${Number(count) || 0}</span></span>`;
         const missing = condition => condition ? '' : ' is-missing';
 
-        root.innerHTML = `
+        card.root.innerHTML = `
             <div class="wb-st-cover">${cover}</div>
             <div class="wb-st-sheet">
                 <div class="wb-st-head">
-                    ${avatarMarkup(current)}
+                    ${avatarMarkup(card)}
                     <div class="wb-st-head-info">
                         <div class="wb-st-name-row"><span class="wb-st-name${nameClass}">${esc(owner.name)}</span>${vip}</div>
                         <span class="wb-st-status-pill" style="background:${statusBg};color:${statusFg}"><span class="wb-st-status-text${missing(statusList.length)}">${esc(statusText)}</span></span>
@@ -354,7 +300,7 @@ export function initStatusBar(deps) {
                 </div>
                 <article class="wb-st-post">
                     <div class="wb-st-post-head">
-                        ${avatarMarkup(current, true)}
+                        ${avatarMarkup(card, true)}
                         <div class="wb-st-post-id">
                             <div class="wb-st-post-name-row"><span class="wb-st-post-name${nameClass}">${esc(owner.name)}</span>${vip}</div>
                             <div class="wb-st-post-sub">
@@ -561,62 +507,144 @@ export function initStatusBar(deps) {
         });
     }
 
-    function updateTail() {
-        if (!tailBtn) return;
-        const sw = switches();
-        const visible = isChat() && sw.tail;
-        setHidden(tailBtn, !visible);
-        if (!visible) return;
-        tailBtn.classList.toggle('is-open', open);
-        tailBtn.setAttribute('aria-expanded', String(open));
-        const label = open ? '点击退出主页 ▾' : '点击进入主页 ▸';
-        if (tailBtn.textContent !== label) tailBtn.textContent = label;
+    /** 一楼一张卡：每张都挂在对应 .mes 后面，收起的文字入口也是这一楼自己的 */
+    function createCard(key) {
+        const dock = document.createElement('div');
+        dock.className = 'wb-st-dock';
+        dock.dataset.wbStatusFor = key;
+        const root = document.createElement('section');
+        root.className = 'wb-st-home';
+        root.hidden = true;
+        root.setAttribute('aria-label', '角色状态主页');
+        const tailBtn = document.createElement('button');
+        tailBtn.type = 'button';
+        tailBtn.className = 'wb-st-tail';
+        tailBtn.hidden = true;
+        const card = {
+            key,
+            mesid: Number(key),
+            dock,
+            root,
+            tailBtn,
+            owner: null,
+            data: null,
+            deco: null,
+            statusDeco: null,
+            snapKey: '',
+        };
+        root.addEventListener('click', event => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target) return;
+            if (target.closest('[data-st="decor"]') && card.owner?.decoKey) openStatusDecorPanel(card.owner);
+        });
+        tailBtn.addEventListener('click', () => toggleCard(key, 'tail'));
+        dock.append(root, tailBtn);
+        return card;
     }
 
-    function applyVisibility() {
-        ensureDom();
-        const active = statusActive();
-        if (!active) {
-            setHidden(root, true);
-            setHidden(tailBtn, true);
-            setHidden(dock, true);
-            document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
-            return;
+    function attachCard(card, mesEl) {
+        if (!mesEl?.parentElement) return;
+        if (card.dock.parentElement !== mesEl.parentElement || card.dock.previousElementSibling !== mesEl) {
+            mesEl.insertAdjacentElement('afterend', card.dock);
         }
+    }
+
+    function updateCardVisibility(card) {
         const sw = switches();
-        setHidden(dock, !(open || sw.tail));
-        setHidden(root, !open);
-        document.body.classList.toggle('wb-status-open', open);
-        document.body.classList.toggle('wb-status-tail-on', sw.tail);
-        updateTail();
+        const tailVisible = isChat() && sw.tail;
+        const isOpen = openKey === card.key;
+        setHidden(card.root, !isOpen);
+        setHidden(card.tailBtn, !tailVisible);
+        setHidden(card.dock, !isOpen && !tailVisible);
+        if (!tailVisible) return;
+        card.tailBtn.classList.toggle('is-open', isOpen);
+        card.tailBtn.setAttribute('aria-expanded', String(isOpen));
+        const label = isOpen ? '点击退出主页 ▾' : '点击进入主页 ▸';
+        if (card.tailBtn.textContent !== label) card.tailBtn.textContent = label;
+    }
+
+    function restoreScrollIfClosed() {
+        const restore = openScroll;
+        openScroll = null;
+        if (restore == null) return;
+        const chatEl = document.getElementById('chat');
+        if (!chatEl) return;
+        requestAnimationFrame(() => {
+            if (openKey) return;
+            chatEl.scrollTo({ top: restore, behavior: 'auto' });
+        });
+    }
+
+    function removeAllCards() {
+        for (const card of cards.values()) card.dock.remove();
+        cards.clear();
+        openKey = null;
+        openScroll = null;
+        latestKey = null;
+        document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
     }
 
     function sync(force = false) {
         const sw = switches();
         const active = isChat() && (sw.top || sw.tail);
         if (!active) {
-            open = false;
-            savedScrollTop = null;
-            current = null;
-            lastKey = '';
-            setHidden(root, true);
-            setHidden(tailBtn, true);
-            setHidden(dock, true);
-            document.body.classList.remove('wb-status-open', 'wb-status-tail-on');
+            removeAllCards();
             return;
         }
-        ensureDom();
-        if (!isChat() && open) open = false;
-        const snap = buildSnapshot();
-        const key = JSON.stringify(snap);
-        const changed = key !== lastKey;
-        if (force || changed) {
-            current = snap;
-            lastKey = key;
-            if (open) renderHome();
+        const chat = document.getElementById('chat');
+        const rendered = new Map();
+        if (chat) {
+            for (const el of chat.children) {
+                if (!(el instanceof Element) || !el.classList.contains('mes')) continue;
+                const id = el.getAttribute('mesid');
+                if (id !== null) rendered.set(String(id), el);
+            }
         }
-        if (!current) current = snap;
-        applyVisibility();
+        // 只处理当前聊天里已经渲染出来的楼层；每楼只解析自己的 <wb-status>，旧卡不会被新回复覆盖
+        const entries = statusEntries().filter(entry => rendered.has(entry.key));
+        const desired = new Map(entries.map(entry => [entry.key, entry]));
+        latestKey = entries.length ? entries[entries.length - 1].key : null;
+        const wanted = new Set(desired.keys());
+        if (!sw.tail) {
+            wanted.clear();
+            if (latestKey && sw.top) wanted.add(latestKey);
+        }
+        if (openKey && !wanted.has(openKey)) {
+            const oldCard = cards.get(openKey);
+            openKey = null;
+            openScroll = null;
+            if (oldCard) setHidden(oldCard.root, true);
+        }
+        for (const [key, card] of [...cards]) {
+            if (wanted.has(key)) continue;
+            card.dock.remove();
+            cards.delete(key);
+        }
+        for (const key of wanted) {
+            const entry = desired.get(key);
+            if (!entry) continue;
+            const snap = snapshotFor(entry);
+            const snapKey = JSON.stringify(snap);
+            let card = cards.get(key);
+            if (!card) {
+                card = createCard(key);
+                cards.set(key, card);
+            }
+            attachCard(card, rendered.get(key));
+            const isOpen = openKey === key;
+            if (force || card.snapKey !== snapKey) {
+                card.mesid = snap.mesid;
+                card.owner = snap.owner;
+                card.data = snap.data;
+                card.deco = snap.deco;
+                card.statusDeco = snap.statusDeco;
+                card.snapKey = snapKey;
+                if (isOpen) renderHome(card);
+            }
+            updateCardVisibility(card);
+        }
+        document.body.classList.toggle('wb-status-open', Boolean(openKey));
+        document.body.classList.toggle('wb-status-tail-on', sw.tail);
     }
 
     function schedule(delay = 140) {
@@ -627,57 +655,71 @@ export function initStatusBar(deps) {
         }, delay);
     }
 
-    function openHome() {
-        if (!statusActive()) return false;
-        if (open) return true;
-        sync();
-        if (!current) return false;
-        const chat = document.getElementById('chat');
-        savedScrollTop = chat ? chat.scrollTop : null;
-        open = true;
-        deps.onOpen?.();
-        ensureDom();
-        renderHome();
-        applyVisibility();
+    function scrollToCard(card) {
         requestAnimationFrame(() => {
-            if (!open || !root || root.hidden) return;
+            if (openKey !== card.key || !card.root.isConnected || card.root.hidden) return;
             const chatEl = document.getElementById('chat');
             if (!chatEl) return;
             const bar = document.getElementById('wb-chatbar');
             const barH = bar ? bar.getBoundingClientRect().height : 0;
-            const top = chatEl.scrollTop + root.getBoundingClientRect().top - chatEl.getBoundingClientRect().top - barH - 6;
+            const top = chatEl.scrollTop + card.root.getBoundingClientRect().top - chatEl.getBoundingClientRect().top - barH - 6;
             chatEl.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
         });
+    }
+
+    function openCard(key) {
+        const targetKey = String(key);
+        const card = cards.get(targetKey);
+        if (!card) return false;
+        if (openKey === targetKey) return true;
+        const prev = openKey ? cards.get(openKey) : null;
+        if (!openKey) {
+            const chatEl = document.getElementById('chat');
+            openScroll = chatEl ? chatEl.scrollTop : null;
+        }
+        if (prev) updateCardVisibility(prev);
+        openKey = targetKey;
+        deps.onOpen?.();
+        renderHome(card);
+        updateCardVisibility(card);
+        document.body.classList.add('wb-status-open');
+        scrollToCard(card);
         return true;
     }
 
-    function closeHome() {
-        if (!open) return false;
-        open = false;
-        applyVisibility();
-        const restore = savedScrollTop;
-        savedScrollTop = null;
-        const chat = document.getElementById('chat');
-        if (chat && restore != null) {
-            requestAnimationFrame(() => {
-                if (!open) chat.scrollTo({ top: restore, behavior: 'auto' });
-            });
-        }
+    function closeCard(key = openKey) {
+        const targetKey = key != null ? String(key) : openKey;
+        if (!openKey || targetKey !== openKey) return false;
+        const card = cards.get(openKey);
+        openKey = null;
+        if (card) updateCardVisibility(card);
+        document.body.classList.remove('wb-status-open');
+        restoreScrollIfClosed();
         return true;
+    }
+
+    function toggleCard(key, via = 'tail') {
+        if (!isChat()) return false;
+        const sw = switches();
+        if (via === 'capsule' && !sw.top) return false;
+        if (via === 'tail' && !sw.tail) return false;
+        const targetKey = String(key);
+        if (!cards.has(targetKey)) return false;
+        return openKey === targetKey ? closeCard(targetKey) : openCard(targetKey);
     }
 
     function toggleFromCapsule() {
         if (!isChat() || !switches().top) return false;
-        return open ? closeHome() : openHome();
+        sync();
+        if (!latestKey || !cards.has(latestKey)) return false;
+        return toggleCard(latestKey, 'capsule');
     }
 
-    function toggleFromTail() {
-        if (!isChat() || !switches().tail) return false;
-        return open ? closeHome() : openHome();
+    function closeHome() {
+        return openKey != null ? closeCard(openKey) : false;
     }
 
     installDisplayHook();
-    ensureDom();
 
     try {
         const c = ctx();
@@ -690,10 +732,7 @@ export function initStatusBar(deps) {
             }
             if (types.CHAT_CHANGED) {
                 source.on(types.CHAT_CHANGED, () => {
-                    open = false;
-                    savedScrollTop = null;
-                    setHidden(root, true);
-                    document.body.classList.remove('wb-status-open');
+                    removeAllCards();
                     schedule(180);
                 });
             }
@@ -712,11 +751,9 @@ export function initStatusBar(deps) {
     return {
         sync,
         refresh: () => sync(true),
-        openHome,
         closeHome,
         toggleFromCapsule,
-        toggleFromTail,
         schedule,
-        isOpen: () => open,
+        isOpen: () => openKey != null,
     };
 }
