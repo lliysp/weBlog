@@ -6911,7 +6911,7 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         position: relative;
         z-index: 1;
         margin-top: -18px;
-        padding-bottom: 24px;
+        padding-bottom: 8px;
         border-radius: 18px 18px 0 0;
         background: #fff;
     }
@@ -7334,8 +7334,7 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     }
 
     body.wb #wb-status-home .wb-st-post-body {
-        min-height: 64px;
-        margin-top: 15px;
+        margin-top: 14px;
         color: #1f1f1f;
         font-size: 15px;
         line-height: 1.75;
@@ -7347,8 +7346,8 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         display: flex;
         align-items: center;
         justify-content: space-around;
-        margin-top: 10px;
-        padding: 11px 0 13px;
+        margin-top: 6px;
+        padding: 8px 0 6px;
         border-top: 1px solid #f7f7f7;
         color: #9a9a9a;
         font-size: 12px;
@@ -7395,9 +7394,9 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         align-items: center;
         justify-content: center;
         width: 100%;
-        min-height: 38px;
+        min-height: 34px;
         margin: 0;
-        padding: 6px 12px 8px;
+        padding: 4px 12px 6px;
         border: 0;
         background: transparent;
         color: #9a9a9a;
