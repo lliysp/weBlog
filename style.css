@@ -6776,3 +6776,635 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::before {
 body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     right: -2px;
 }
+
+/* ===== weBlog: 角色状态栏（外观开关 + 微博个人主页 / 尾部文字入口） ===== */
+
+@media only screen and (max-width: 768px) {
+    /* 外观里的两个独立开关 */
+    body.wb #wb-look .wb-look-status-opts {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+    }
+
+    body.wb #wb-look .wb-look-status-toggle {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 36px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 12px;
+        background: #fff;
+        color: #6b6b6b;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1.2;
+        white-space: nowrap;
+        touch-action: manipulation;
+    }
+
+    body.wb #wb-look .wb-look-status-toggle.is-active {
+        background: var(--wb-orange, #ff8200);
+        color: #fff;
+        font-weight: 500;
+    }
+
+    /* 展开后的状态主页：挂在 #sheld 里，顶栏（胶囊）始终留在上面可点收起 */
+    body.wb #wb-status-home {
+        position: absolute;
+        top: 44px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 2147483000;
+        display: block;
+        overflow-x: hidden;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        background: #fff;
+        color: #1f1f1f;
+        font-family: var(--wb-font, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif);
+    }
+
+    body.wb #wb-status-home[hidden] {
+        display: none !important;
+    }
+
+    body.wb #wb-status-home *,
+    body.wb #wb-status-home *::before,
+    body.wb #wb-status-home *::after {
+        box-sizing: border-box;
+    }
+
+    body.wb #wb-status-home .wb-st-cover {
+        position: relative;
+        height: clamp(150px, 25vh, 200px);
+        overflow: hidden;
+        background: linear-gradient(135deg, #f1f1f1 0%, #e6e6e6 100%);
+    }
+
+    body.wb #wb-status-home .wb-st-cover > img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    body.wb #wb-status-home .wb-st-back {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        padding: 0 0 2px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, .9);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .12);
+        color: #1f1f1f;
+        font-family: Arial, sans-serif;
+        font-size: 27px;
+        font-weight: 400;
+        line-height: 1;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body.wb #wb-status-home .wb-st-back:active {
+        background: #fff;
+        color: var(--wb-orange, #ff8200);
+    }
+
+    body.wb #wb-status-home .wb-st-sheet {
+        position: relative;
+        z-index: 1;
+        margin-top: -18px;
+        padding-bottom: 24px;
+        border-radius: 18px 18px 0 0;
+        background: #fff;
+    }
+
+    body.wb.wb-status-tail-on #wb-status-home .wb-st-sheet {
+        padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body.wb #wb-status-home .wb-st-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 0 16px;
+    }
+
+    body.wb #wb-status-home .wb-st-avatar {
+        position: relative;
+        flex: 0 0 auto;
+        width: 88px;
+        height: 88px;
+        margin-top: -42px;
+        border-radius: 50%;
+        background: #d8d8d8;
+        box-shadow: 0 0 0 3px #fff;
+    }
+
+    body.wb #wb-status-home .wb-st-avatar.is-sm {
+        width: 40px;
+        height: 40px;
+        margin-top: 0;
+        box-shadow: none;
+    }
+
+    body.wb #wb-status-home .wb-st-avatar-ph {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        background: #d8d8d8;
+        color: #fff;
+        font-size: 30px;
+        font-weight: 600;
+    }
+
+    body.wb #wb-status-home .wb-st-avatar.is-sm .wb-st-avatar-ph {
+        font-size: 16px;
+    }
+
+    body.wb #wb-status-home .wb-st-avatar > img {
+        position: relative;
+        z-index: 1;
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+    }
+
+    /* 会员标 / 认证 V 在状态页里按同样尺寸重画一遍（聊天页和首页不在这个节点里） */
+    body.wb #wb-status-home .wb-badge {
+        position: absolute;
+        right: -5px;
+        bottom: -4px;
+        z-index: 2;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: #ffb400;
+        color: #fff;
+        font-size: 9px;
+        line-height: 15px;
+        text-align: center;
+        border: 1.5px solid #fff;
+        font-weight: 700;
+        font-family: var(--wb-font, Arial, sans-serif);
+        box-sizing: content-box;
+    }
+
+    body.wb #wb-status-home .wb-badge.is-blue,
+    body.wb #wb-status-home .wb-badge[data-v="blue"] { background: #3d9ef7; }
+    body.wb #wb-status-home .wb-badge[data-v="gold"] { background: #d9a300; }
+    body.wb #wb-status-home .wb-badge[data-v="red"] { background: #f25d5d; }
+
+    body.wb #wb-status-home .wb-vip {
+        position: relative;
+        display: inline-block;
+        flex: 0 0 auto;
+        width: 50px;
+        height: 18px;
+        vertical-align: middle;
+        margin-top: -1px;
+    }
+
+    body.wb #wb-status-home .wb-vip svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+
+    body.wb #wb-status-home .wb-vip-crown {
+        position: absolute;
+        left: 0;
+        top: -1px;
+        z-index: 3;
+        width: 17px;
+        height: 16px;
+        clip-path: polygon(0 0, 100% 0, 100% 34%, 86% 100%, 0 100%);
+    }
+
+    body.wb #wb-status-home .wb-vip-crown svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+
+    body.wb #wb-status-home .wb-vip-crown path {
+        fill: var(--wb-crown-fill, #2f2f38);
+        stroke: var(--wb-crown-stroke, #f3bf37);
+        stroke-width: 46;
+        stroke-linejoin: round;
+    }
+
+    body.wb #wb-status-home .wb-st-name.wb-vip-name,
+    body.wb #wb-status-home .wb-st-post-name.wb-vip-name {
+        background-image: linear-gradient(96deg, #e3b665 0%, #d3a044 34%, #b9852f 68%, #d9ac57 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent !important;
+        -webkit-text-fill-color: transparent;
+    }
+
+    body.wb #wb-status-home .wb-st-head-info {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-top: 18px;
+    }
+
+    body.wb #wb-status-home .wb-st-name-row,
+    body.wb #wb-status-home .wb-st-post-name-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    body.wb #wb-status-home .wb-st-name {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        color: #1f1f1f;
+        font-size: 19px;
+        font-weight: 600;
+        line-height: 1.35;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    body.wb #wb-status-home .wb-st-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        height: 24px;
+        margin-top: 8px;
+        padding: 0 10px;
+        border-radius: 12px;
+        background: #f2f2f2;
+        color: #6b6b6b;
+        font-size: 12px;
+        line-height: 24px;
+        overflow: hidden;
+    }
+
+    body.wb #wb-status-home .wb-st-status-pill svg {
+        flex: 0 0 auto;
+        width: 14px;
+        height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    body.wb #wb-status-home .wb-st-status-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    body.wb #wb-status-home .wb-st-stats {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        margin-top: 14px;
+        padding: 0 16px;
+        color: #9a9a9a;
+        font-size: 13px;
+        line-height: 1.4;
+    }
+
+    body.wb #wb-status-home .wb-st-stats b {
+        margin-right: 2px;
+        color: #1f1f1f;
+        font-weight: 500;
+    }
+
+    body.wb #wb-status-home .wb-st-bio {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 15px;
+        padding: 0 16px 15px;
+    }
+
+    body.wb #wb-status-home .wb-st-bio-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 5px;
+        color: #4a4a4a;
+        font-size: 13px;
+        line-height: 1.65;
+    }
+
+    body.wb #wb-status-home .wb-st-bio-ico {
+        flex: 0 0 auto;
+        display: inline-flex;
+        width: 16px;
+        height: 18px;
+        align-items: center;
+        justify-content: center;
+        color: #8c8c8c;
+    }
+
+    body.wb #wb-status-home .wb-st-bio-ico svg {
+        width: 15px;
+        height: 15px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    body.wb #wb-status-home .wb-st-bio-key {
+        flex: 0 0 auto;
+        color: #8c8c8c;
+    }
+
+    body.wb #wb-status-home .wb-st-bio-val {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin-left: 3px;
+        color: #3c3c3c;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    body.wb #wb-status-home .is-missing {
+        color: #b8b8b8 !important;
+        -webkit-text-fill-color: #b8b8b8;
+    }
+
+    body.wb #wb-status-home .wb-st-tabs {
+        display: flex;
+        align-items: center;
+        height: 44px;
+        padding: 0 8px;
+        border-bottom: 1px solid #f1f1f1;
+    }
+
+    body.wb #wb-status-home .wb-st-tab {
+        position: relative;
+        flex: 1 1 0;
+        padding: 12px 0;
+        color: #9a9a9a;
+        font-size: 14px;
+        line-height: 20px;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    body.wb #wb-status-home .wb-st-tab.is-on {
+        color: #1f1f1f;
+        font-weight: 600;
+    }
+
+    body.wb #wb-status-home .wb-st-tab.is-on::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: 5px;
+        width: 20px;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--wb-orange, #ff8200);
+        transform: translateX(-50%);
+    }
+
+    body.wb #wb-status-home .wb-st-add {
+        flex: 0 0 40px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 38px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: #8c8c8c;
+        font-family: inherit;
+        font-size: 23px;
+        font-weight: 400;
+        line-height: 1;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body.wb #wb-status-home .wb-st-add:active {
+        color: var(--wb-orange, #ff8200);
+    }
+
+    body.wb #wb-status-home .wb-st-filterbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 36px;
+        padding: 0 16px;
+        background: #f5f5f5;
+        color: #8c8c8c;
+        font-size: 12px;
+        line-height: 36px;
+    }
+
+    body.wb #wb-status-home .wb-st-filter {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: #3b78d8;
+    }
+
+    body.wb #wb-status-home .wb-st-filter svg {
+        width: 13px;
+        height: 13px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+    }
+
+    body.wb #wb-status-home .wb-st-post {
+        padding: 11px 16px 0;
+        background: #fff;
+    }
+
+    body.wb #wb-status-home .wb-st-post-head {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+    }
+
+    body.wb #wb-status-home .wb-st-post-id {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    body.wb #wb-status-home .wb-st-post-name {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        color: #1f1f1f;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.35;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    body.wb #wb-status-home .wb-st-post-sub {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-top: 3px;
+        overflow: hidden;
+        color: #9a9a9a;
+        font-size: 12px;
+        line-height: 1.35;
+        white-space: nowrap;
+    }
+
+    body.wb #wb-status-home .wb-st-post-sub span {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    body.wb #wb-status-home .wb-st-post-caret {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        color: #c2c2c2;
+    }
+
+    body.wb #wb-status-home .wb-st-post-caret svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    body.wb #wb-status-home .wb-st-post-body {
+        min-height: 64px;
+        margin-top: 15px;
+        color: #1f1f1f;
+        font-size: 15px;
+        line-height: 1.75;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    body.wb #wb-status-home .wb-st-post-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        margin-top: 10px;
+        padding: 11px 0 13px;
+        border-top: 1px solid #f7f7f7;
+        color: #9a9a9a;
+        font-size: 12px;
+        line-height: 20px;
+    }
+
+    body.wb #wb-status-home .wb-st-act {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+
+    body.wb #wb-status-home .wb-st-act svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    body.wb #wb-status-home .wb-st-act svg.is-fill {
+        fill: currentColor;
+        stroke: none;
+    }
+
+    /* 尾部折叠入口：纯文字，按下/展开变色 */
+    body.wb #wb-status-tail {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+        z-index: 2147483003;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 28px;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: #9a9a9a;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1;
+        letter-spacing: .2px;
+        white-space: nowrap;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+    }
+
+    body.wb #wb-status-tail[hidden],
+    body.wb.wb-composer-open #wb-status-tail:not(.is-open) {
+        display: none !important;
+    }
+
+    body.wb #wb-status-tail:active {
+        color: var(--wb-orange, #ff8200);
+    }
+
+    body.wb #wb-status-tail.is-open {
+        bottom: 0;
+        height: calc(42px + env(safe-area-inset-bottom, 0px));
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        background: #fff;
+        color: var(--wb-orange, #ff8200);
+        font-weight: 500;
+    }
+
+    /* 尾部入口开着时给聊天列表底部多留一行位置，最后一条消息不会被文字盖住 */
+    body.wb.wb-chat.wb-status-tail-on:not(.wb-status-open) #chat {
+        padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    /* 状态主页打开时：只留顶栏胶囊那一行，藏掉聊天页的统计/标签栏与底部输入区 */
+    body.wb.wb-status-open #wb-chatbar .wb-chat-stats,
+    body.wb.wb-status-open #wb-chatbar .wb-tabbar {
+        display: none !important;
+    }
+
+    body.wb.wb-status-open #wb-inputbar,
+    body.wb.wb-status-open #send_form {
+        display: none !important;
+    }
+}

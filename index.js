@@ -6,6 +6,7 @@ import { openGroupById } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
 import { saveBase64AsFile } from '../../../utils.js';
 import { openColorPicker } from './color-picker.js';
+import { initStatusBar } from './status.js';
 
 /**
  * weBlog — 微博风竖屏皮肤
@@ -44,6 +45,8 @@ const state = {
     menuReturnChat: null,  // 从聊天页进菜单页时记下当前对话，菜单的 ‹ 才能回到聊天而不是首页
     returningChat: false,  // 正在从菜单页回聊天：ST 中间会闪一帧空对话，别借机切回首页
 };
+
+let statusBar = null;
 
 // 菜单页：原生抽屉入口（角色挪到「推荐访问 → 查看全部」里了）
 const MENU_ITEMS = [
@@ -3209,6 +3212,7 @@ let drawerFlowSeq = 0;
  */
 function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onRevealed = null, fromChat = false, onBeforeRestore = null } = {}) {
     const root = app();
+    statusBar?.closeHome();
     dismissPromptManagerPopup();
 
     if (!openNativeDrawer(drawerId)) {
@@ -4982,6 +4986,7 @@ function updateMode() {
             if (chat) persistUiPage('chat', { chat });
         }
     }
+    statusBar?.sync();
 }
 
 let chatSyncTimer = 0;
@@ -5341,12 +5346,18 @@ function buildChatbar() {
         </nav>`;
     (document.getElementById('sheld') || document.body).appendChild(bar);
     bar.addEventListener('click', event => {
-        const action = event.target.closest('[data-wb]')?.dataset.wb;
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        // 小 × 单独负责重命名；胶囊本体按外观开关打开/收起状态主页
+        if (target.closest('.wb-x')) {
+            renameCurrentChat();
+            return;
+        }
+        const action = target.closest('[data-wb]')?.dataset.wb;
         if (action === 'back') {
             closeChatNow();
         } else if (action === 'pill') {
-            // 胶囊点对话名 = 重命名当前对话；⋯ 仍然打开聊天菜单
-            renameCurrentChat();
+            statusBar?.toggleFromCapsule();
         } else if (action === 'more') {
             openChatMenu();
         }
@@ -5444,7 +5455,7 @@ function openWeBlogMenu() {
 
 const LOOK_FONT_MAX = 3;
 const FONT_SONG = '"Songti SC", "SimSun", "宋体", STSong, serif';
-const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0', topbg: '', feedMax: FEED_MAX_DEFAULT };
+const DEFAULT_LOOK = { version: 1, size: 15, font: 'default', fontId: '', fonts: [], globalFont: false, topicColor: '#2b6cb0', topbg: '', feedMax: FEED_MAX_DEFAULT, statusTop: false, statusTail: false };
 
 function lookStore() {
     const store = wbSettings();
@@ -5461,6 +5472,8 @@ function lookStore() {
     if (typeof look.fontId !== 'string') look.fontId = '';
     if (typeof look.globalFont !== 'boolean') look.globalFont = false;
     if (typeof look.topbg !== 'string') look.topbg = '';
+    if (typeof look.statusTop !== 'boolean') look.statusTop = false;
+    if (typeof look.statusTail !== 'boolean') look.statusTail = false;
     const feedMax = Number(look.feedMax);
     look.feedMax = Number.isFinite(feedMax)
         ? Math.max(FEED_MAX_MIN, Math.min(FEED_MAX_MAX, Math.round(feedMax)))
@@ -5589,6 +5602,7 @@ function applyLook() {
     const root = document.documentElement;
     if (look.globalFont && family) root.style.setProperty('--mainFontFamily', family);
     else root.style.removeProperty('--mainFontFamily');
+    statusBar?.refresh();
 }
 
 function setLook(patch) {
@@ -5604,6 +5618,8 @@ function setLook(patch) {
     if (Number.isFinite(Number(patch.feedMax))) {
         look.feedMax = Math.max(FEED_MAX_MIN, Math.min(FEED_MAX_MAX, Math.round(Number(patch.feedMax))));
     }
+    if (typeof patch.statusTop === 'boolean') look.statusTop = patch.statusTop;
+    if (typeof patch.statusTail === 'boolean') look.statusTail = patch.statusTail;
     try { ctx().saveSettingsDebounced(); } catch { /* 忽略 */ }
     applyLook();
     renderLook();
@@ -5779,6 +5795,17 @@ function buildLook() {
                     </div>
                     <p class="wb-look-note">每个对话仍可在「装饰本页」单独设置顶栏背景，单独设置会覆盖这里。</p>
                 </div>
+                <div class="wb-look-group">
+                    <div class="wb-look-row">
+                        <span class="wb-look-label">角色状态栏</span>
+                        <span class="wb-look-hint">默认关闭</span>
+                    </div>
+                    <div class="wb-look-status-opts">
+                        <button type="button" class="wb-look-status-toggle" data-look="status-top" aria-pressed="false">顶部胶囊入口</button>
+                        <button type="button" class="wb-look-status-toggle" data-look="status-tail" aria-pressed="false">尾部文字入口</button>
+                    </div>
+                    <p class="wb-look-note">AI 回复里带 &lt;wb-status&gt;{...}&lt;/wb-status&gt; 时更新状态。两个入口可单独开关，都关就完全隐藏；点状态主页里的＋可改当前角色的头像框、会员、卡片背景等装饰。</p>
+                </div>
             </div>
             <input type="file" class="wb-look-font-file" accept=".ttf,.otf,.woff,.woff2">
         </section>
@@ -5873,6 +5900,11 @@ function buildLook() {
         }
         if (action === 'topbg-del') {
             void removeLookTopbg();
+            return;
+        }
+        if (action === 'status-top' || action === 'status-tail') {
+            const field = action === 'status-top' ? 'statusTop' : 'statusTail';
+            setLook({ [field]: !lookStore()[field] });
             return;
         }
         if (action === 'theme-colors') openThemeColors();
@@ -6032,6 +6064,13 @@ function renderLook() {
     if (topbarUpload) topbarUpload.textContent = look.topbg ? '更换' : '上传';
     const topbarDel = box.querySelector('[data-look="topbg-del"]');
     if (topbarDel) topbarDel.hidden = !look.topbg;
+    for (const [action, field] of [['status-top', 'statusTop'], ['status-tail', 'statusTail']]) {
+        const toggle = box.querySelector(`[data-look="${action}"]`);
+        if (!toggle) continue;
+        const on = Boolean(look[field]);
+        toggle.classList.toggle('is-active', on);
+        toggle.setAttribute('aria-pressed', String(on));
+    }
 }
 
 function openLook() {
@@ -6244,6 +6283,7 @@ function refreshDecorViews() {
     else if (!inChat) renderFeed();
     refreshChatBadges();
     syncCardBgs(true);
+    statusBar?.refresh();
 }
 
 /** 聊天页已经画好的消息：装饰改了以后只换头像 V 和名字旁的会员标，不重排消息 */
@@ -7298,6 +7338,7 @@ function updateChat() {
         syncFootCounts();
     }
     syncCardBgs();
+    statusBar?.sync();
 }
 
 let footTokenFlag = null;
@@ -8127,6 +8168,27 @@ function start() {
     mount();
     if (bootChatHold) showBootCover();
     wireEvents();
+    statusBar = initStatusBar({
+        getContext: ctx,
+        getSwitches: () => {
+            const look = lookStore();
+            return { top: look.statusTop, tail: look.statusTail };
+        },
+        isChat: () => document.body.classList.contains('wb-chat') && !document.body.classList.contains('wb-home'),
+        esc,
+        icons: ICON,
+        avatarUrl,
+        frameHtml,
+        verifyBadge,
+        vipBadge,
+        charDeco,
+        openCharDecor,
+        defaultSource: DEFAULT_SOURCE,
+        onOpen: () => {
+            closeComposer();
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        },
+    });
     syncTextColor();
     applyLook();
     bootAiFolds();
