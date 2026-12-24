@@ -7980,6 +7980,14 @@ function wireEvents() {
             if (addedMes && atBottom) chat.scrollTop = chat.scrollHeight;
             updateMode();
         }).observe(chat, { childList: true });
+        // /hide、/unhide 只在原楼层上改 is_system 属性，不发消息更新事件也不重画 DOM。
+        // 盯住这个属性，让「已隐藏」角标和菜单开关一样当场变化，不用切页回来才看到。
+        new MutationObserver(records => {
+            for (const record of records) {
+                const mes = record.target instanceof Element ? record.target.closest('.mes') : null;
+                if (mes) syncHiddenMarker(mes);
+            }
+        }).observe(chat, { attributes: true, attributeFilter: ['is_system'], subtree: true });
     }
 
     // 任何入口点「关闭对话」都先把自己的界面顶上来（自己的 ‹ 和菜单之外，
