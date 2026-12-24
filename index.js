@@ -3122,8 +3122,32 @@ function openDrawerContent() {
         || document.querySelector('.drawer-content.openDrawer');
 }
 
+/**
+ * 提示词预设的编辑弹层（#completion_prompt_manager_popup）靠 inline display:block 显示。
+ * ST 点空白/按左上角 ✕ 时，全局 mousedown 自动关抽屉只切 openDrawer/closedDrawer，
+ * 不会调用 PromptManager.hidePopup()，inline display 还在就会变成无主弹层盖住后来打开的页面。
+ * 用 PromptManager 自己的关闭按钮走正常收尾（清空未保存表单），再把残留的 display 立刻收掉。
+ */
+function dismissPromptManagerPopup() {
+    const popup = document.getElementById('completion_prompt_manager_popup');
+    if (!popup || getComputedStyle(popup).display === 'none') return false;
+    const closeButton = document.getElementById('completion_prompt_manager_popup_close_button');
+    if (closeButton) {
+        // 退出抽屉时吞点击窗口正开着，直接 .click() 会被我们自己的 document 捕获监听吞掉；
+        // 临时让开一次，让 PromptManager 的关闭处理真正跑到，再恢复吞点击窗口。
+        const pendingSwallow = swallowClickUntil;
+        swallowClickUntil = 0;
+        closeButton.click();
+        swallowClickUntil = pendingSwallow;
+    }
+    popup.classList.remove('openDrawer', 'closedDrawer');
+    popup.style.display = 'none';
+    return true;
+}
+
 /** 关掉当前抽屉：优先点它自己的 toggle，跟原生行为一致 */
 function closeNativeDrawer() {
+    dismissPromptManagerPopup();
     const content = openDrawerContent();
     if (!content) return false;
     // 关抽屉的一瞬间先把我们自己的幕拉上，别让原生聊天页/首页露一帧
@@ -3185,6 +3209,7 @@ let drawerFlowSeq = 0;
  */
 function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onRevealed = null, fromChat = false, onBeforeRestore = null } = {}) {
     const root = app();
+    dismissPromptManagerPopup();
 
     if (!openNativeDrawer(drawerId)) {
         toast('这个面板不存在');
@@ -3230,6 +3255,7 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     const viewBefore = state.view;
     const restore = () => {
         closed = true;
+        dismissPromptManagerPopup();
         if (token === drawerFlowSeq) drawerFlowSeq += 1;
         if (revealTimer) {
             clearTimeout(revealTimer);
@@ -3274,7 +3300,7 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
 
     const opened = openDrawerContent();
     if (opened) {
-        mo = new MutationObserver(() => { if (!openDrawerContent()) finish(); });
+        mo = new MutationObserver(() => { if (!opened.isConnected || !opened.classList.contains('openDrawer')) finish(); });
         mo.observe(opened, { attributes: true, attributeFilter: ['class'] });
         // 万一 ST 是直接把节点换掉/删掉而不是摘 class，也立刻收尾
         if (opened.parentElement) mo.observe(opened.parentElement, { childList: true });
