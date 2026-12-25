@@ -283,12 +283,10 @@ export function initStatusBar(deps) {
                 <div class="wb-st-bio">
                     <div class="wb-st-bio-row">
                         <span class="wb-st-bio-ico">${STATUS_ICON.mind}</span>
-                        <span class="wb-st-bio-key">心理</span>
                         <span class="wb-st-bio-val${missing(data?.mind)}">${esc(mindText)}</span>
                     </div>
                     <div class="wb-st-bio-row">
                         <span class="wb-st-bio-ico">${STATUS_ICON.place}</span>
-                        <span class="wb-st-bio-key">地点</span>
                         <span class="wb-st-bio-val${missing(data?.place)}">${esc(placeText)}</span>
                     </div>
                 </div>

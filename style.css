@@ -1240,9 +1240,19 @@
     body.wb-chat #wb-chatbar .wb-tab {
         position: relative;
         flex: 1 1 0;
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
         text-align: center;
         font-size: 15px;
         color: #666;
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
     }
 
     body.wb-chat #wb-chatbar .wb-tab.is-on {
@@ -1255,7 +1265,7 @@
         content: "";
         position: absolute;
         left: 50%;
-        bottom: -11px;
+        bottom: 3px;
         width: 20px;
         height: 3px;
         margin-left: -10px;
@@ -6874,7 +6884,8 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         right: 0;
         bottom: 0;
         z-index: 2147483300;
-        display: block;
+        display: flex;
+        flex-direction: column;
         width: auto;
         height: auto;
         margin: 0;
@@ -6897,7 +6908,10 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
 
     body.wb .wb-st-home .wb-st-cover {
         position: relative;
-        height: clamp(150px, 25vh, 200px);
+        /* 内容短时把剩余高度全让给封面图，别在页面底部留一大块白 */
+        flex: 1 0 clamp(150px, 25vh, 200px);
+        min-height: clamp(150px, 25vh, 200px);
+        height: auto;
         overflow: hidden;
         background: linear-gradient(135deg, #f1f1f1 0%, #e6e6e6 100%);
     }
@@ -6912,6 +6926,7 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     body.wb .wb-st-home .wb-st-sheet {
         position: relative;
         z-index: 1;
+        flex: 0 0 auto;
         margin-top: -18px;
         padding-bottom: 8px;
         border-radius: 18px 18px 0 0;
@@ -7137,7 +7152,7 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     body.wb .wb-st-home .wb-st-bio-row {
         display: flex;
         align-items: flex-start;
-        gap: 5px;
+        gap: 7px;
         color: #4a4a4a;
         font-size: 13px;
         line-height: 1.65;
@@ -7171,7 +7186,6 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
     body.wb .wb-st-home .wb-st-bio-val {
         flex: 1 1 auto;
         min-width: 0;
-        margin-left: 3px;
         color: #3c3c3c;
         white-space: pre-wrap;
         overflow-wrap: anywhere;

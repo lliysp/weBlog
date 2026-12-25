@@ -1,7 +1,7 @@
-import { is_send_press as isSendPress, renameGroupOrCharacterChat, saveChatConditional, saveSettings, select_selected_character, setUserName, updateMessageBlock } from '../../../../script.js';
+import { createOrEditCharacter, is_send_press as isSendPress, renameGroupOrCharacterChat, saveChatConditional, saveSettings, select_selected_character, setUserName, updateMessageBlock } from '../../../../script.js';
 import { addTagsToEntity, removeTagFromEntity } from '../../../tags.js';
 import { getUserAvatars, setUserAvatar } from '../../../personas.js';
-import { world_info } from '../../../world-info.js';
+import { openWorldInfoEditor, world_info } from '../../../world-info.js';
 import { openGroupById } from '../../../group-chats.js';
 import { getTokenCountAsync } from '../../../tokenizers.js';
 import { saveBase64AsFile } from '../../../utils.js';
@@ -1963,29 +1963,93 @@ async function duplicateChar(id) {
     }
 }
 
-async function exportChar(id) {
+function exportFileName(id, format) {
     const char = charOf(id);
+    const base = String(char?.name || id || '角色').replace(/[\\/:*?"<>|]/g, '_').replace(/\.png$/i, '') || '角色';
+    return `${base}.${format}`;
+}
+
+async function downloadCharacterCard(id, format) {
     try {
         const response = await fetch('/api/characters/export', {
             method: 'POST',
             headers: ctx().getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: id, format: 'json' }),
+            body: JSON.stringify({ avatar_url: id, format }),
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${String(char?.name || '角色').replace(/[\\/:*?"<>|]/g, '_')}.json`;
+        link.download = exportFileName(id, format);
         document.body.appendChild(link);
         link.click();
         link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
         toast('已导出');
     } catch (error) {
         console.warn('[WB] 导出角色失败', error);
-        toast('导出失败，请用原生面板');
+        toast('导出失败');
     }
+}
+
+function exportChar(id) {
+    if (!charOf(id)) return;
+    showSheet(`
+        <div class="wb-sheet-title">导出角色</div>
+        <button class="wb-sheet-row" data-pick="png">PNG 角色卡</button>
+        <button class="wb-sheet-row" data-pick="json">JSON 数据</button>
+        <button class="wb-sheet-row is-cancel" data-pick="cancel">取消</button>
+    `, pick => {
+        closeSheet();
+        if (pick === 'png' || pick === 'json') void downloadCharacterCard(id, pick);
+    });
+}
+
+function editedCharacterAvatar() {
+    const form = document.getElementById('form_create');
+    if (!form || form.getAttribute('actiontype') !== 'editcharacter') return '';
+    return String(document.getElementById('avatar_url_pole')?.value || '');
+}
+
+async function saveAndExportEditedCharacter(id, format) {
+    // 和原生导出一样先保存当前编辑内容，再请求导出的角色卡文件
+    try {
+        await createOrEditCharacter();
+    } catch (error) {
+        console.warn('[WB] 导出前保存角色失败', error);
+    }
+    await downloadCharacterCard(id, format);
+}
+
+function openEditExportSheet() {
+    const id = editedCharacterAvatar();
+    if (!id) return false;
+    showSheet(`
+        <div class="wb-sheet-title">导出角色</div>
+        <button class="wb-sheet-row" data-pick="png">PNG 角色卡</button>
+        <button class="wb-sheet-row" data-pick="json">JSON 数据</button>
+        <button class="wb-sheet-row is-cancel" data-pick="cancel">取消</button>
+    `, pick => {
+        closeSheet();
+        if (pick === 'png' || pick === 'json') void saveAndExportEditedCharacter(id, pick);
+    });
+    return true;
+}
+
+function installEditExportIntercept() {
+    if (globalThis.__wbEditExportIntercept) return;
+    globalThis.__wbEditExportIntercept = true;
+    // 编辑页的原生导出弹层 z-index 很低，会被二级页面板压住；直接在捕获阶段改成自己的格式选择。
+    document.addEventListener('click', event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target?.closest('#rm_ch_create_block #export_button');
+        if (!button || !editedCharacterAvatar()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        openEditExportSheet();
+    }, true);
 }
 
 async function deleteChar(id) {
@@ -2655,9 +2719,36 @@ async function deleteGroupById(id) {
     }
 }
 
+function currentCharacterPrimaryWorld() {
+    const c = ctx();
+    if (c.groupId) return '';
+    const char = (c.characters || [])[c.characterId];
+    return String(char?.data?.extensions?.world || '');
+}
+
+function selectCharacterPrimaryWorldInEditor() {
+    const worldName = currentCharacterPrimaryWorld();
+    if (!worldName) return false;
+    const names = ctx().getWorldInfoNames?.();
+    if (Array.isArray(names) && names.length && !names.includes(worldName)) return false;
+    try {
+        openWorldInfoEditor(worldName);
+        return true;
+    } catch (error) {
+        console.warn('[WB] 定位角色主要世界书失败', error);
+        return false;
+    }
+}
+
 /** 开世界书面板：全局世界书用原生多选（选完由 wireEvents 的 change 监听立刻 blur 去掉焦点高亮） */
 function openWorldPanel({ fromChat = false } = {}) {
-    openDrawerFromMenu('WI-SP-button', '世界书', { fromChat });
+    const handle = openDrawerFromMenu('WI-SP-button', '世界书', { fromChat });
+    if (fromChat && handle) {
+        // 抽屉刚打开、还没完成这一帧布局时 jQuery :visible 可能为 false，等下一帧再选中角色主要世界书
+        requestAnimationFrame(() => {
+            if (handle.isActive()) selectCharacterPrimaryWorldInEditor();
+        });
+    }
 }
 
 function openGroupMenu(id) {
@@ -3200,6 +3291,21 @@ document.addEventListener('click', event => {
 
 let drawerFlowSeq = 0;
 
+function drawerContentLabel(content) {
+    const labels = {
+        WorldInfo: '世界书',
+        'right-nav-panel': '角色面板',
+        'left-nav-panel': '预设',
+        rm_api_block: 'API 连接',
+        'user-settings-block': '用户设置',
+        Backgrounds: '背景',
+        rm_extensions_block: '扩展',
+        PersonaManagement: '用户面板',
+        AdvancedFormatting: '格式化',
+    };
+    return labels[content?.id] || '';
+}
+
 /** 打开原生抽屉期间先把自己的界面藏起来，关掉抽屉再露出来 */
 /**
  * 打开原生抽屉期间先把自己的界面藏起来，关掉抽屉再露出来。
@@ -3224,7 +3330,9 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     let closed = false;
     let revealTimer = 0;
     const bar = panelBar();
-    bar.querySelector('.wb-page-title').textContent = label;
+    let currentLabel = label;
+    const panelTitle = bar.querySelector('.wb-page-title');
+    panelTitle.textContent = currentLabel;
     bar.classList.toggle('is-pending', deferHide);
     document.body.classList.add('wb-panel-open');
     let revealed = !deferHide;
@@ -3290,10 +3398,32 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
     // 抽屉一关就得立刻恢复界面：原来靠 200ms 轮询，中间会露出原生首页（手机录屏里能看到 3 帧）。
     // 改成 MutationObserver 盯 openDrawer 这个 class，ST 摘掉的同时就把界面放回来；轮询只当兜底。
     let done = false;
+    let opened = null;
     let mo = null;
     let timer = 0;
+    const observeOpened = () => {
+        mo?.disconnect();
+        if (!opened) return;
+        mo = new MutationObserver(() => { if (!opened.isConnected || !opened.classList.contains('openDrawer')) finish(); });
+        mo.observe(opened, { attributes: true, attributeFilter: ['class'] });
+        // 万一 ST 是直接把节点换掉/删掉而不是摘 class，也立刻收尾
+        if (opened.parentElement) mo.observe(opened.parentElement, { childList: true });
+    };
     const finish = () => {
         if (done) return;
+        // 原生按钮（如角色编辑里的世界书按钮）会关掉当前抽屉并直接打开另一个；
+        // 这时是「换页」不是「关闭」，继续压住我们的界面并盯住新抽屉，别退回聊天/列表。
+        const next = openDrawerContent();
+        if (next && next !== opened) {
+            opened = next;
+            const nextLabel = drawerContentLabel(next);
+            if (nextLabel) {
+                currentLabel = nextLabel;
+                panelTitle.textContent = nextLabel;
+            }
+            observeOpened();
+            return;
+        }
         done = true;
         clearInterval(timer);
         mo?.disconnect();
@@ -3302,12 +3432,9 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
         restore();
     };
 
-    const opened = openDrawerContent();
+    opened = openDrawerContent();
     if (opened) {
-        mo = new MutationObserver(() => { if (!opened.isConnected || !opened.classList.contains('openDrawer')) finish(); });
-        mo.observe(opened, { attributes: true, attributeFilter: ['class'] });
-        // 万一 ST 是直接把节点换掉/删掉而不是摘 class，也立刻收尾
-        if (opened.parentElement) mo.observe(opened.parentElement, { childList: true });
+        observeOpened();
     }
     // MutationObserver 已经盯着抽屉；只有拿不到 openDrawer 节点时才用轮询兜底
     if (!mo) timer = setInterval(() => { if (!openDrawerContent()) finish(); }, 120);
@@ -7788,6 +7915,67 @@ function installSliderGuards() {
     }
 }
 
+let promptToggleFastInstalled = false;
+
+/**
+ * 原生每次点提示词开关都会重建整份 prompt 列表再保存整份设置，手机上条目一多就卡。
+ * 这里只改当前行和内存里的 enabled，再走原生 saveSettingsDebounced；不写 prompt_order 快照，
+ * 也不重建列表。用面板捕获监听：百宝箱等扩展若已在 document 捕获并处理，就不会走到这里。
+ */
+function installPromptToggleFastPath() {
+    if (promptToggleFastInstalled) return;
+    const panel = document.getElementById('left-nav-panel');
+    if (!panel) return;
+    promptToggleFastInstalled = true;
+    panel.dataset.wbFastPromptToggle = '1';
+    panel.addEventListener('click', event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const toggle = target?.closest('#completion_prompt_manager_list .prompt-manager-toggle-action');
+        if (!toggle) return;
+        const row = toggle.closest('li.completion_prompt_manager_prompt[data-pm-identifier]');
+        const promptId = row?.dataset.pmIdentifier;
+        if (!row || !promptId) return;
+
+        const lists = ctx().chatCompletionSettings?.prompt_order;
+        if (!Array.isArray(lists)) return;
+        const renderedIds = new Set(Array.from(
+            document.querySelectorAll('#completion_prompt_manager_list > li.completion_prompt_manager_prompt[data-pm-identifier]'),
+            node => node.dataset.pmIdentifier,
+        ));
+        const orderList = lists.find(list => Array.isArray(list?.order)
+            && list.order.length === renderedIds.size
+            && list.order.every(entry => entry && renderedIds.has(entry.identifier)));
+        const orderEntry = orderList?.order.find(entry => entry?.identifier === promptId);
+        if (!orderEntry) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+
+        orderEntry.enabled = !orderEntry.enabled;
+        row.classList.toggle('completion_prompt_manager_prompt_disabled', !orderEntry.enabled);
+        toggle.classList.toggle('fa-toggle-on', orderEntry.enabled);
+        toggle.classList.toggle('fa-toggle-off', !orderEntry.enabled);
+
+        const tokenCell = row.querySelector('.prompt_manager_prompt_tokens');
+        if (tokenCell) {
+            if (!orderEntry.enabled) {
+                if (tokenCell.dataset.wbTokenBefore === undefined) tokenCell.dataset.wbTokenBefore = tokenCell.innerHTML;
+                tokenCell.textContent = '-';
+            } else if (tokenCell.dataset.wbTokenBefore !== undefined) {
+                tokenCell.innerHTML = tokenCell.dataset.wbTokenBefore;
+                delete tokenCell.dataset.wbTokenBefore;
+            }
+        }
+
+        try {
+            ctx().saveSettingsDebounced();
+        } catch {
+            /* 保存仍按原生路径走；失败时不改回去，等原生下一次保存 */
+        }
+    }, true);
+}
+
 /** 防抖的 DOM 监听（预设名、条目数要跟着原生变化） */
 function observeElement(target, callback) {
     if (!target || typeof MutationObserver !== 'function') return;
@@ -7931,6 +8119,7 @@ function bootAiFolds() {
             console.warn('[WB] 预设面板初始化失败', error);
         }
         installSliderGuards();
+        installPromptToggleFastPath();
         if (attempts >= 20) return;
         if (!document.getElementById('respective-presets-block')) setTimeout(tick, 500);
     };
@@ -8168,6 +8357,7 @@ function start() {
     mount();
     if (bootChatHold) showBootCover();
     wireEvents();
+    installEditExportIntercept();
     statusBar = initStatusBar({
         getContext: ctx,
         getSwitches: () => {
