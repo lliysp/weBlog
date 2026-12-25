@@ -2052,6 +2052,28 @@ function installEditExportIntercept() {
     }, true);
 }
 
+let deleteModeObserver = null;
+
+/** 原生删除选择模式：给 body 挂类，收起态也能露出底部删除/取消条，并暂停评论栏占用。 */
+function syncDeleteMode() {
+    const bar = document.getElementById('dialogue_del_mes');
+    const on = Boolean(bar) && getComputedStyle(bar).display !== 'none';
+    const body = document.body;
+    if (!body) return;
+    if (body.classList.contains('wb-delete-mode') !== on) {
+        body.classList.toggle('wb-delete-mode', on);
+    }
+}
+
+function installDeleteModeSync() {
+    if (deleteModeObserver) return;
+    const bar = document.getElementById('dialogue_del_mes');
+    if (!bar) return;
+    deleteModeObserver = new MutationObserver(syncDeleteMode);
+    deleteModeObserver.observe(bar, { attributes: true, attributeFilter: ['style', 'class'] });
+    syncDeleteMode();
+}
+
 async function deleteChar(id) {
     const char = charOf(id);
     if (!(await confirmSheet(`确定删除「${esc(char?.name || '角色')}」？<br>角色卡文件会被删掉，聊天记录保留。`, '删除'))) return;
@@ -8358,6 +8380,7 @@ function start() {
     if (bootChatHold) showBootCover();
     wireEvents();
     installEditExportIntercept();
+    installDeleteModeSync();
     statusBar = initStatusBar({
         getContext: ctx,
         getSwitches: () => {
