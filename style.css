@@ -6866,14 +6866,14 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         display: none !important;
     }
 
-    /* 状态主页浮层：盖在聊天上、从顶栏胶囊下方开始；靠点大头像或再点胶囊收起，不放常驻关闭按钮 */
+    /* 状态主页浮层：全屏盖住顶栏与聊天区；靠点大头像或内容末尾的退出文字收起，不放常驻关闭按钮 */
     body.wb .wb-st-overlay {
         position: absolute;
-        top: 44px;
+        top: 0;
         left: 0;
         right: 0;
         bottom: 0;
-        z-index: 2147483000;
+        z-index: 2147483300;
         display: block;
         width: auto;
         height: auto;
