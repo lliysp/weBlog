@@ -711,24 +711,6 @@
         letter-spacing: 1px;
     }
 
-    body.wb #wb-app .wb-chat-stats {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        padding: 2px 4px 8px 38px;
-        font-size: 12px;
-        color: #7c6a58;
-    }
-
-    body.wb #wb-app .wb-chat-stats b {
-        font-weight: 500;
-    }
-
-    body.wb #wb-app .wb-chat-stats .wb-arrow {
-        margin-left: 2px;
-        color: #a08b76;
-    }
-
     body.wb #wb-app .wb-tabbar {
         display: flex;
         align-items: center;
@@ -1206,20 +1188,6 @@
         font-size: 11px;
         line-height: 18px;
         text-align: center;
-    }
-
-    body.wb-chat #wb-chatbar .wb-chat-stats {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        padding: 2px 12px 6px 40px;
-        font-size: 12px;
-        color: #7c6a58;
-        background: linear-gradient(160deg, #fff1e2 0%, #ffe3c8 55%, #ffd7b0 100%);
-    }
-
-    body.wb-chat #wb-chatbar .wb-chat-stats b {
-        font-weight: 500;
     }
 
     body.wb-chat #wb-chatbar .wb-tabbar {
@@ -5056,7 +5024,7 @@
     }
 
     /* 顶栏背景改成铺满整个头部：从最上面一直到「综合/智搜…」那一排，
-       里面三行都透明，图片/渐变统一由 #wb-chatbar 画 */
+       里面每一行都透明，图片/渐变统一由 #wb-chatbar 画 */
     body.wb.wb-chat #wb-chatbar {
         background-color: #fff;
         background-image: var(--wb-bar-bg, none);
@@ -5066,7 +5034,6 @@
     }
 
     body.wb.wb-chat #wb-chatbar .wb-chat-bar,
-    body.wb.wb-chat #wb-chatbar .wb-chat-stats,
     body.wb.wb-chat #wb-chatbar .wb-tabbar {
         background: transparent !important;
         border-bottom: 0 !important;
@@ -7461,8 +7428,7 @@ body.wb .bai-bai-toolkit-preset-drag-indicator::after {
         -webkit-tap-highlight-color: transparent;
     }
 
-    /* 浮层打开时只保留顶栏胶囊这一行，遮掉聊天统计/标签栏与底部输入区 */
-    body.wb.wb-status-open #wb-chatbar .wb-chat-stats,
+    /* 浮层打开时只保留顶栏胶囊这一行，遮掉标签栏与底部输入区 */
     body.wb.wb-status-open #wb-chatbar .wb-tabbar {
         display: none !important;
     }

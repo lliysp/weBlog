@@ -4265,13 +4265,6 @@ function gridMarkup(images) {
     return `<div class="wb-grid n${count}">${cells}</div>`;
 }
 
-function formatStat(value) {
-    const number = Number(value) || 0;
-    if (number >= 10000) return `${Math.floor(number / 1000) / 10}万`;
-    return String(number);
-}
-
-
 function closeSheet() {
     document.getElementById('wb-sheet')?.remove();
 }
@@ -4957,6 +4950,7 @@ function setView(view) {
 }
 
 let openingChat = null;
+let chatScrollSettledKey = '';
 
 /** 进对话要等 ST 把角色/聊天文件和全部楼层画完（长对话约 0.9s），这期间先盖一层加载页，
  *  否则首页毫无反应，用户会以为没点进去。 */
@@ -5039,6 +5033,7 @@ async function openChat(item) {
         isGroup: Boolean(item.isGroup),
     };
     openingChat = opening;
+    chatScrollSettledKey = '';
     try {
         showChatOpening(item);
         if (item.isGroup) {
@@ -5088,6 +5083,7 @@ function updateMode() {
     const welcome = Boolean(document.querySelector('#chat .welcomePanel'));
     const emptyChat = welcome || (!c.chatId && !document.querySelector('#chat .mes'));
     state.home = emptyChat;
+    if (emptyChat) chatScrollSettledKey = '';
     document.body.classList.toggle('wb-home', emptyChat);
     document.body.classList.toggle('wb-chat', !emptyChat);
 
@@ -5480,7 +5476,6 @@ function buildChatbar() {
             <span class="wb-searchpill" data-wb="pill"><span class="wb-chat-title">对话名</span><span class="wb-x">×</span></span>
             <span class="wb-more" data-wb="more">⋯</span>
         </div>
-        <div class="wb-chat-stats">阅读量 <b>0</b> · 讨论量 <b>0</b><span class="wb-arrow">›</span></div>
         <nav class="wb-tabbar">
             ${[
                 ['综合', 'qr', 'QR助手'],
@@ -6236,7 +6231,7 @@ function closeLook() {
     document.body.classList.remove('wb-look-open');
 }
 
-/** 当前对话的页面装饰：聊天背景 / 顶栏背景 / 阅读量 / 讨论量 */
+/** 当前对话的页面装饰：聊天背景 / 顶栏背景 / 讨论量 */
 function chatPageStore() {
     const md = ctx().chatMetadata;
     if (!md) return null;
@@ -6325,7 +6320,6 @@ function openPageDecor() {
             <div class="wb-sheet-title">装饰本页</div>
             <div class="wb-decor-slots">${slot('topbg', '顶栏背景', page.topbg)}</div>
             <div class="wb-decor-nums">
-                <label>阅读量<input data-page-num="reads" type="number" min="0" inputmode="numeric" value="${page.reads}"></label>
                 <label>讨论量<input data-page-num="discusses" type="number" min="0" inputmode="numeric" value="${page.discusses}"></label>
             </div>
             <div class="wb-decor-hint">顶栏背景只对本对话生效；全局顶栏在菜单页「外观」里设置。卡片背景已改成跟角色走（角色装饰 → 卡片背景）；讨论量留 0 = 用当前消息数</div>
@@ -6414,12 +6408,6 @@ function syncChatbar() {
     const titleEl = bar.querySelector('.wb-chat-title');
     if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
     const count = Array.isArray(c.chat) ? c.chat.length : document.querySelectorAll('#chat .mes').length;
-    const page = chatPageStore();
-    const stats = bar.querySelectorAll('.wb-chat-stats b');
-    const reads = formatStat(page?.reads || 0);
-    const discusses = formatStat(page?.discusses || count);
-    if (stats[0] && stats[0].textContent !== reads) stats[0].textContent = reads;
-    if (stats[1] && stats[1].textContent !== discusses) stats[1].textContent = discusses;
     syncInputbar(count);
 }
 
@@ -7470,6 +7458,27 @@ function bindChatActions() {
     }
 }
 
+/**
+ * 原生的“滚到最新”在 printMessages 里就执行了，那时 weBlog 还没把楼层换成更高的卡片，
+ * DOM 撑高后旧的底部位置就悬在半空。首次装饰完成后补滚一次；之后不抢用户的滚动位置。
+ */
+function settleChatAtLatest() {
+    if (!document.body.classList.contains('wb-chat')) return;
+    const c = ctx();
+    const chatId = String(c.getCurrentChatId?.() || c.chatId || '');
+    if (!chatId) return;
+    const key = `${c.groupId || ''}|${c.characterId ?? ''}|${chatId}`;
+    if (chatScrollSettledKey === key) return;
+    const chat = document.getElementById('chat');
+    const messages = chat?.querySelectorAll(':scope > .mes');
+    const last = messages?.[messages.length - 1];
+    const total = Array.isArray(c.chat) ? c.chat.length : 0;
+    if (!chat || !last || !total) return;
+    if (Number(last.getAttribute('mesid')) !== total - 1) return;
+    chat.scrollTop = chat.scrollHeight;
+    chatScrollSettledKey = key;
+}
+
 function updateChat() {
     // 收起态原生菜单不在这里收：聊天更新（尤其是 ST 晚来的 CHAT_CHANGED / 450ms 兜底刷新）
     // 会把用户刚点开的分享/评论菜单关掉。菜单交给外部点击、再次点按钮、点菜单项、开评论区来收。
@@ -7487,6 +7496,7 @@ function updateChat() {
         syncFootCounts();
     }
     syncCardBgs();
+    settleChatAtLatest();
     statusBar?.sync();
 }
 
