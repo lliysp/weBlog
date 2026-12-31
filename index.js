@@ -1495,6 +1495,13 @@ function openPeopleMovePicker() {
 
 const PAGE_SIZE = 40;
 const lazyLists = { people: { items: [], shown: 0 }, chars: { items: [], shown: 0 } };
+const listSnapshots = { people: '', chars: '' };
+
+function listItemsSnapshot(items) {
+    return JSON.stringify(items.map(entry => entry.kind === 'bar'
+        ? ['bar', entry.label, entry.count]
+        : ['row', entry.row]));
+}
 
 function listItems(view) {
     const sections = view === 'people' ? peopleSections() : charSections();
@@ -1519,6 +1526,7 @@ function listItemHtml(view, item) {
 function listHtml(view) {
     const items = listItems(view);
     lazyLists[view] = { items, shown: Math.min(PAGE_SIZE, items.length) };
+    listSnapshots[view] = listItemsSnapshot(items);
     if (!items.length) return '';
     const html = items.slice(0, lazyLists[view].shown).map(item => listItemHtml(view, item)).join('');
     return html + (lazyLists[view].shown < items.length ? '<div class="wb-p-more-hint">继续下滑加载更多</div>' : '');
@@ -1537,6 +1545,17 @@ function listAppend(view) {
     if (to < bucket.items.length) {
         list.insertAdjacentHTML('beforeend', '<div class="wb-p-more-hint">继续下滑加载更多</div>');
     }
+}
+
+/** 原生侧导入/新建/编辑后，在事件里对齐数据快照；只有可见内容真的变了才重画行 */
+function syncVisibleListWithData() {
+    if (document.hidden) return;
+    const view = state.view;
+    if (view !== 'people' && view !== 'chars') return;
+    if (!app()?.querySelector('.wb-people')) return;
+    if (listItemsSnapshot(listItems(view)) === listSnapshots[view]) return;
+    if (view === 'people') refreshPeopleRows();
+    else refreshCharRows();
 }
 
 function peopleEmptyHtml() {
@@ -3415,6 +3434,7 @@ function openDrawerFromMenu(drawerId, label = '', { deferHide = false, onReveale
         if (state.view !== viewBefore) setView(viewBefore);
         // 编辑页上的改动已经同步到本地对象了，直接重画，不用等服务器
         if (viewBefore === 'chars' && state.view === 'chars') setView('chars');
+        if (viewBefore === 'people' && state.view === 'people') refreshPeopleRows();
     };
 
     // 抽屉一关就得立刻恢复界面：原来靠 200ms 轮询，中间会露出原生首页（手机录屏里能看到 3 帧）。
@@ -5912,15 +5932,6 @@ function buildLook() {
                 </div>
                 <div class="wb-look-group">
                     <div class="wb-look-row">
-                        <span class="wb-look-label">正文颜色</span>
-                        <span class="wb-look-color" aria-hidden="true"></span>
-                        <span class="wb-look-hint wb-look-color-hint">跟随主题设置</span>
-                    </div>
-                    <button class="wb-look-link" data-look="theme-colors">去「用户设置 · 主题颜色 · 主要文本」改</button>
-                    <p class="wb-look-note">斜体 / 引用 / 链接也跟随主题颜色；界面底色固定白色。</p>
-                </div>
-                <div class="wb-look-group">
-                    <div class="wb-look-row">
                         <span class="wb-look-label">对话名颜色</span>
                     <button type="button" class="wb-look-topic-swatch" data-look="topic-color" aria-label="首页对话名颜色"></button>
                         <button type="button" class="wb-look-topic-reset" data-look="topic-reset" aria-label="恢复默认对话名颜色">默认</button>
@@ -6051,7 +6062,6 @@ function buildLook() {
             setLook({ [field]: !lookStore()[field] });
             return;
         }
-        if (action === 'theme-colors') openThemeColors();
     });
     box.querySelector('.wb-look-font-file')?.addEventListener('change', async event => {
         const input = event.target;
@@ -6124,21 +6134,6 @@ function buildLook() {
     });
 }
 
-/** 跳到「用户设置 → 主题颜色 → 主要文本」 */
-function openThemeColors() {
-    closeLook();
-    openDrawerFromMenu('user-settings-button', '主题颜色');
-    setTimeout(() => {
-        const picker = document.getElementById('main-text-color-picker');
-        const inline = picker?.closest('.inline-drawer');
-        const content = inline?.querySelector('.inline-drawer-content');
-        if (content && getComputedStyle(content).display === 'none') {
-            inline.querySelector('.inline-drawer-header')?.click();
-        }
-        setTimeout(() => picker?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 260);
-    }, 420);
-}
-
 function renderLook() {
     const box = document.getElementById('wb-look');
     if (!box) return;
@@ -6176,13 +6171,6 @@ function renderLook() {
         globalBtn.textContent = usable
             ? (on ? '已设为全局字体（点此取消）' : '把当前字体也设为酒馆全局字体')
             : '把当前字体也设为酒馆全局字体';
-    }
-
-    const swatch = box.querySelector('.wb-look-color');
-    if (swatch) {
-        const color = getComputedStyle(document.body).getPropertyValue('--wb-msg-text').trim()
-            || getComputedStyle(box).color;
-        swatch.style.background = color.trim() || '#333';
     }
 
     const topicSwatch = box.querySelector('.wb-look-topic-swatch');
@@ -8188,6 +8176,21 @@ function wireEvents() {
         const types = c.eventTypes || c.event_types || {};
         for (const key of ['MESSAGE_RECEIVED', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'MESSAGE_EDITED']) {
             if (types[key]) es.on(types[key], refreshFootForMessage);
+        }
+        for (const key of [
+            'CHARACTER_EDITED', 'CHARACTER_DELETED', 'CHARACTER_DUPLICATED', 'CHARACTER_RENAMED', 'CHARACTER_PAGE_LOADED',
+            'GROUP_UPDATED', 'PERSONA_CREATED', 'PERSONA_UPDATED', 'PERSONA_RENAMED', 'PERSONA_DELETED', 'PERSONA_CHANGED',
+            'SETTINGS_UPDATED',
+        ]) {
+            if (types[key]) es.on(types[key], syncVisibleListWithData);
+        }
+        // 新建用户的事件在默认头像上传之前发出，稍后再刷一次，避免列表里的头像停在空文件。
+        if (types.PERSONA_CREATED) {
+            es.on(types.PERSONA_CREATED, () => {
+                window.setTimeout(() => {
+                    try { if (state.view === 'people') refreshPeopleRows(); } catch { /* 列表已离开 */ }
+                }, 1200);
+            });
         }
     } catch { /* 事件不可用就维持原来的按需刷新 */ }
 
